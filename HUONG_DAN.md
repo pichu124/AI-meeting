@@ -1,0 +1,335 @@
+# Meeting Copilot — Hướng dẫn cài đặt & sử dụng
+
+Trợ lý AI cho **họp trực tiếp** với đối tác. Laptop tự nghe cuộc họp, chép lời tiếng Việt (lẫn tiếng Anh và thuật
+ngữ tài chính), đối chiếu với hồ sơ deal anh chuẩn bị trước, và gửi cảnh báo ngắn qua Telegram (điện thoại / đồng hồ
+rung) khi đối tác nêu số liệu sai, luận điểm thiếu căn cứ, đề xuất chạm giới hạn đàm phán, hoặc khi có cơ hội dùng luận
+điểm của mình. Họp xong: lưu transcript, tạo biên bản và nháp email follow-up.
+
+```
+Mic laptop (16 kHz mono)
+  → cắt đoạn 30 giây (chồng lấn 1,5 giây)
+  → CHÉP LỜI:   groq (mặc định, free) | gemini (free để thử / paid để họp thật) | soniox (trả phí)
+  → transcript tích lũy
+  → PHÂN TÍCH:  chỉ Claude — mỗi 60 giây gọi `claude -p` với hồ sơ deal + bối cảnh + đoạn mới
+  → cảnh báo → lọc (mức độ, trùng, khoảng nghỉ) → Telegram
+  → gõ q + Enter: lưu transcript + Claude viết biên bản
+```
+
+**Nguyên tắc:** chỉ Claude phân tích (qua Claude Code headless, dùng gói Claude anh đang có, **không cần Anthropic API
+key**). Groq / Gemini / Soniox chỉ làm một việc là chép lời. Không có model AI nào chạy trên máy.
+
+---
+
+## 1. Cài đặt (làm một lần trên mỗi máy, khoảng 15 phút)
+
+### Mac
+
+```bash
+brew install python ffmpeg portaudio
+```
+
+```bash
+python3 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+```bash
+pip install -r requirements.txt
+```
+
+### Windows (PowerShell)
+
+Cài Python 3.10 trở lên từ python.org (tick "Add python.exe to PATH"), rồi:
+
+```bash
+winget install ffmpeg
+```
+
+```bash
+py -m venv .venv
+```
+
+```bash
+.venv\Scripts\activate
+```
+
+```bash
+pip install -r requirements.txt
+```
+
+Đóng rồi mở lại PowerShell sau khi cài ffmpeg để lệnh `ffmpeg` có hiệu lực. ffmpeg chỉ cần cho chế độ chạy thử bằng
+file (`run --file`) và lệnh `compare`; họp thật thu từ mic thì không cần.
+
+### Claude Code (bắt buộc — đây là khâu phân tích)
+
+1. Cài Claude Code theo hướng dẫn chính thức: https://code.claude.com/docs
+2. Mở terminal, chạy `claude` một lần và **đăng nhập bằng gói Claude** anh đang dùng (không chọn đăng nhập bằng API key).
+3. Kiểm tra chế độ headless:
+
+```bash
+claude -p "Trả lời đúng một từ: xong"
+```
+
+Nếu máy có biến môi trường `ANTHROPIC_API_KEY`, chương trình tự gỡ biến đó khi gọi Claude, để chắc chắn dùng gói đang
+đăng nhập chứ không tính tiền API.
+
+### Cấu hình riêng từng máy
+
+```bash
+cp .env.example .env
+```
+
+```bash
+cp deal_profile.example.md deal_profile.md
+```
+
+(Windows dùng `copy` thay cho `cp`.) Mở `.env` điền khóa theo mục 2. Mỗi máy (desktop, laptop) có một file `.env`
+riêng; file này không bao giờ lên Git.
+
+---
+
+## 2. Lấy khóa
+
+### Groq (mặc định, miễn phí)
+
+1. Đăng ký tại https://console.groq.com → **API Keys** → **Create API Key** → dán vào `GROQ_API_KEY`.
+2. **Bật Zero Data Retention:** vào **Settings → Data Controls** (https://console.groq.com/settings/data-controls) →
+   bật **Zero Data Retention**. Theo tài liệu Groq, mặc định họ không lưu dữ liệu suy luận, nhưng có thể tạm ghi lại
+   tới 30 ngày để xử lý sự cố / điều tra lạm dụng; bật ZDR là tắt luôn việc lưu này. Mọi tài khoản đều bật được.
+3. Hạn mức gói free cho Whisper (tài liệu Groq, 12/2026): **20 lượt/phút, 2.000 lượt/ngày, 7.200 giây âm thanh/giờ,
+   28.800 giây/ngày (tức khoảng 8 giờ họp mỗi ngày)**, file tối đa 25 MB, mỗi lượt tính tối thiểu 10 giây.
+   Xem hạn mức thật của tài khoản tại https://console.groq.com/settings/limits.
+
+### Gemini
+
+1. Vào https://aistudio.google.com/api-keys → **Create API key** → dán vào `GEMINI_API_KEY`.
+2. Chọn model bằng `GEMINI_STT_MODEL` (chưa có mặc định — xem mục 3 và chạy `compare` để chọn).
+3. **`GEMINI_TIER=free`** (mặc định): theo điều khoản Gemini API, với gói miễn phí Google **có thể dùng âm thanh và
+   lời chép để cải thiện sản phẩm, và người kiểm duyệt có thể đọc dữ liệu**. Chỉ dùng để thử nghiệm với nội dung
+   không nhạy cảm. Chương trình in cảnh báo mỗi lần chạy; với họp thật (`run` thu từ mic) phải gõ `y` mới chạy tiếp.
+4. **Chuyển sang `paid` để họp thật:** tại https://aistudio.google.com/api-keys (hoặc trang **Projects**), tìm dự án
+   đang ở Free Tier → bấm **Set up billing** ở cột *Billing Tier* → chọn hoặc tạo tài khoản thanh toán → nạp trước tối
+   thiểu 5 USD (hoặc chọn trả sau nếu được hỏi). Khi dự án đã gắn Cloud Billing, dữ liệu được xử lý theo điều khoản trả
+   phí: **Google không dùng prompt và phản hồi để cải thiện sản phẩm**. Sau đó đặt `GEMINI_TIER=paid` trong `.env`.
+   Lưu ý: ngay cả gói trả phí, Google vẫn ghi log trong thời gian giới hạn để phát hiện vi phạm chính sách.
+5. Chương trình gửi âm thanh **inline** (không upload lên Files API) và đặt `store=false`, để Google không lưu phiên
+   tương tác (mặc định Interactions API lưu 1 ngày ở gói free, 55 ngày ở gói paid).
+6. Hạn mức gói free: xem tại https://aistudio.google.com/rate-limit (Google không công bố con số cố định).
+
+### Soniox (tùy chọn, trả phí)
+
+Đăng ký tại https://console.soniox.com → tạo API key → dán vào `SONIOX_API_KEY`. Dùng khi cần chép lời dạng luồng
+liên tục và tách người nói ổn định.
+
+### Telegram bot
+
+1. Trong Telegram, nhắn **@BotFather** → `/newbot` → đặt tên → nhận token → dán vào `TELEGRAM_BOT_TOKEN`.
+2. Nhắn một tin bất kỳ cho bot vừa tạo, rồi mở trình duyệt: `https://api.telegram.org/bot<TOKEN>/getUpdates` → tìm
+   `"chat":{"id": ...}` → dán số đó vào `TELEGRAM_CHAT_ID`.
+3. **Đồng hồ rung:** bật thông báo Telegram trên app đồng hồ (Garmin Connect / Apple Watch). Nên đặt cho bot một kiểu
+   rung riêng để phân biệt.
+
+---
+
+## 3. So sánh các khâu chép lời
+
+| | **Groq** (mặc định) | **Gemini 3.5 Transcribe** | **Gemini 3.8 Flash** | **Soniox** |
+|---|---|---|---|---|
+| Giá trị `--stt` | `groq` | `gemini-3.5-transcribe` | `gemini-3.8-flash` | `soniox` |
+| Chi phí | Miễn phí (trong hạn mức) | Free để thử; paid khoảng 0,005 USD/phút (~0,3 USD/giờ) | Free để thử; paid tính theo token (âm thanh 32 token/giây), rẻ hơn 1 USD/giờ | Trả phí (xem bảng giá Soniox) |
+| Bảo mật | Bật Zero Data Retention là không lưu | **Free: Google có thể dùng dữ liệu, có người đọc.** Paid: không dùng để cải thiện sản phẩm | Như cột bên trái | Theo điều khoản Soniox — kiểm tra trước khi dùng |
+| Cách chép | Từng đoạn 30 giây | Từng đoạn 30 giây | Từng đoạn 30 giây | Luồng liên tục, chữ ra gần như tức thì |
+| Thuật ngữ từ hồ sơ | Có, nhưng **tối đa 224 token** (khoảng 30 thuật ngữ) | Có, tới 1.000 thuật ngữ | Có, đưa vào prompt | Có (`context.terms`) |
+| Tách người nói | Không | Không (API không cho bật cùng lúc với thuật ngữ) | Có nhãn `[Người A]`/`[Người B]` theo từng đoạn, có thể không nhất quán giữa các đoạn | Có, ổn định nhất |
+| Đánh dấu chỗ nghe không rõ | Không | Không | Có: `[không rõ]` | Không |
+| Chất lượng tiếng Việt | **Chưa đo trên ghi âm thật — anh tự đánh giá bằng lệnh `compare`** | như trên | như trên | như trên |
+
+Giá Gemini lấy từ trang giá của Google tại thời điểm viết (12/2026) và có thể đổi; kiểm tra lại tại
+https://ai.google.dev/gemini-api/docs/pricing.
+
+**Cách chọn:** thu một đoạn họp nội bộ 3–5 phút (không nhạy cảm), rồi chạy:
+
+```bash
+python -m meeting_copilot compare --file hop_thu.m4a --stt groq,gemini-3.5-transcribe,gemini-3.8-flash
+```
+
+Mở `compare.md`: các transcript nằm cạnh nhau theo từng đoạn 30 giây, kèm thời gian xử lý. Thêm `,soniox` vào `--stt`
+nếu có khóa Soniox. Chọn xong thì đặt `STT_PROVIDER` (và `GEMINI_STT_MODEL` nếu dùng Gemini) trong `.env`.
+
+---
+
+## 4. Trước mỗi cuộc họp: hồ sơ deal
+
+Sửa `deal_profile.md` (giữ nguyên các mục như file mẫu): bối cảnh, **số liệu chuẩn kèm nguồn**, luận điểm của mình,
+luận điểm đối tác hay dùng và cách phản bác, **giới hạn đàm phán**, và **thuật ngữ / tên riêng**. Càng cụ thể, Claude
+soi càng chuẩn; 1–2 trang là đủ. Có thể tạo nhiều hồ sơ (`deal_abc.md`, `deal_xyz.md`) và chọn bằng `--profile`.
+
+**Mục `## Thuật ngữ` — xếp thuật ngữ quan trọng nhất lên đầu.** Groq chỉ nhận prompt tối đa 224 token, nên chương
+trình lấy thuật ngữ theo thứ tự từ trên xuống cho tới khi đủ giới hạn (khoảng 30 thuật ngữ tiếng Việt), phần còn lại
+bị bỏ và chương trình in cảnh báo nêu rõ bỏ những thuật ngữ nào. Gemini và Soniox nhận được toàn bộ danh sách.
+
+Các file `deal_*.md` (trừ file mẫu) đã nằm trong `.gitignore`, không bao giờ lên Git.
+
+---
+
+## 5. Chạy
+
+```bash
+python -m meeting_copilot run --file cuoc_hop_cu.m4a --speed 2 --no-telegram
+```
+
+Chạy thử toàn luồng bằng một file ghi âm cũ (nên làm trước lần đầu dùng thật). `--speed 2` phát nhanh gấp đôi.
+
+```bash
+python -m meeting_copilot run --profile deal_abc.md --quiet
+```
+
+Họp thật, thu từ mic. **Kết thúc: gõ `q` rồi Enter** → chép nốt phần cuối, lưu transcript, Claude viết biên bản.
+Bấm Ctrl+C cũng lưu được transcript (bấm lần hai để bỏ qua biên bản).
+
+| Cờ | Tác dụng |
+|---|---|
+| `--profile ten_file.md` | Chọn hồ sơ deal (mặc định `deal_profile.md`) |
+| `--stt ...` | Ghi đè khâu chép lời cho lần chạy này: `groq`, `gemini`, `soniox`, `gemini-3.5-transcribe`, `gemini-3.8-flash`, `whisper-large-v3-turbo` |
+| `--file ghi_am.m4a` | Chạy thử bằng file thay cho mic (cần ffmpeg) |
+| `--speed 2` | Tốc độ phát file khi chạy thử |
+| `--list-devices` | Xem danh sách mic |
+| `--device 2` | Chọn mic theo số thứ tự hoặc tên |
+| `--no-telegram` | Chỉ in cảnh báo ra màn hình |
+| `--no-summary` | Không tạo biên bản |
+| `--quiet` | Không in transcript trực tiếp ra màn hình |
+
+### Kết quả
+
+Mỗi phiên tạo một thư mục `hop_YYYYMMDD_HHMM/`:
+
+- `transcript.txt` — lời thoại kèm mốc thời gian (ghi liên tục trong lúc họp, nên không mất khi có sự cố).
+- `canh_bao.log` — **mọi** cảnh báo, kể cả loại không gửi đi, kèm lý do (dưới mức tối thiểu / trùng / giữ lại).
+- `bien_ban.md` — tóm tắt; số liệu và cam kết đối tác nêu; điểm sai hoặc thiếu căn cứ **chưa được phản hồi** kèm gợi
+  ý; việc cần làm tiếp; nháp email follow-up. Chỗ nghi do chép lời sai được đánh dấu `(?)`.
+- `am_thanh_chua_chep/` — chỉ xuất hiện khi còn đoạn âm thanh chưa chép được lúc kết thúc (xem mục 8).
+
+---
+
+## 6. Chỉnh độ nhạy (trong `.env`)
+
+| Biến | Mặc định | Tác dụng |
+|---|---|---|
+| `MIN_SEVERITY` | 2 | 3 = chỉ rung khi phải phản hồi ngay; 1 = rung cả gợi ý nhỏ |
+| `ALERT_COOLDOWN_SEC` | 60 | Khoảng nghỉ tối thiểu giữa 2 lần rung. Mức 3 luôn gửi ngay; mức thấp hơn được giữ lại và gửi khi hết khoảng nghỉ |
+| `ANALYZE_EVERY_SEC` | 60 | Bao lâu Claude soi một lần. Giảm thì cảnh báo sớm hơn nhưng tốn hạn mức gói Claude hơn |
+| `MIN_NEW_CHARS` | 150 | Chưa đủ chừng này ký tự mới thì chưa soi (tránh gọi Claude khi im lặng) |
+| `CLAUDE_MODEL` | sonnet | `haiku` nhanh và nhẹ hạn mức hơn; `opus` kỹ hơn nhưng chậm và tốn hơn |
+| `CHUNK_SEC` | 30 | Độ dài mỗi đoạn gửi đi chép lời (Groq, Gemini) |
+| `GROQ_MODEL` | whisper-large-v3 | `whisper-large-v3-turbo` nhanh hơn, kém chính xác hơn một chút |
+
+Các cảnh báo trong cùng một lượt soi được gộp thành một lần rung. Cảnh báo trùng hoặc gần giống cảnh báo trước đó
+bị chặn. Mỗi cảnh báo tối đa 20 chữ để đọc lướt được trên đồng hồ.
+
+**Độ trễ thực tế:** từ lúc đối tác nói đến khi đồng hồ rung thường **1–2 phút** với Groq/Gemini (30 giây gom đoạn +
+vài giây chép + tối đa 60 giây chờ lượt soi + khoảng 6 giây Claude), tức 1–2 nhịp hội thoại. Soniox bỏ được 30 giây đầu.
+
+---
+
+## 7. Độ trễ của Claude và cách tối ưu
+
+Mỗi lượt soi, chương trình in thời gian, ví dụ: `Claude soi 412 ký tự trong 6.4s (model 2.2s + khởi động 4.2s)`.
+Đo thử với `sonnet`: 5–7,5 giây mỗi lượt soi, trong đó khoảng 4 giây là Claude Code khởi động; biên bản sau họp
+mất khoảng 40 giây. Với nhịp 60 giây thì không đáng kể. Nếu máy anh khởi động chậm hơn nhiều (chương trình sẽ nhắc khi vượt 8 giây):
+
+- Kiểm tra `claude --version` là bản mới; đóng bớt ứng dụng nặng.
+- Chương trình đã tắt sẵn công cụ, MCP, lệnh gạch chéo và cấu hình dự án (`--tools "" --strict-mcp-config
+  --setting-sources "" --disable-slash-commands`) — đây là phần giảm thời gian khởi động nhiều nhất.
+- Đổi `CLAUDE_MODEL=haiku` để phần "model" nhanh hơn.
+- Hồ sơ deal nằm trong system prompt nên được Claude cache giữa các lượt gọi, đỡ tốn hạn mức.
+- Nếu vẫn chậm: báo lại để chuyển sang giữ một tiến trình Claude chạy suốt cuộc họp (không phải khởi động lại mỗi lượt).
+
+Mỗi lượt soi trừ vào hạn mức gói Claude cá nhân: họp 60 phút là khoảng 60 lượt ngắn cộng một lượt biên bản.
+
+---
+
+## 8. Khi mất mạng
+
+- Chương trình **không sập**. Đoạn âm thanh chưa chép được sẽ được **giữ lại và tự thử lại** (backoff tăng dần) cho tới
+  khi có mạng, rồi chép bù theo đúng thứ tự. Gặp lỗi 429 (chạm hạn mức) cũng tự chờ rồi thử lại.
+- Transcript được ghi ra file liên tục, nên phần đã chép không bao giờ mất.
+- Nếu tới lúc kết thúc vẫn chưa có mạng: các đoạn còn dở được lưu dạng WAV trong `hop_.../am_thanh_chua_chep/` để chép
+  sau (chạy `compare` hoặc `run --file` trên các file đó). Nhớ xóa các file này khi xong việc.
+- Telegram hoặc Claude lỗi tạm thời: bỏ qua lượt đó, lượt sau soi lại cả đoạn chưa soi.
+- Mạng yếu: mang theo điện thoại phát wifi.
+
+---
+
+## 9. Bảo mật & pháp lý
+
+- **Xin phép đối tác trước khi ghi âm.** Kiểm tra quy định nội bộ và **hỏi bộ phận compliance** trước khi dùng cho
+  thông tin nội bộ / thông tin chưa công bố.
+- Dữ liệu đi đâu: âm thanh → dịch vụ chép lời anh chọn (Groq / Gemini / Soniox); transcript + hồ sơ deal → Claude
+  (qua Claude Code, theo điều khoản gói Claude của anh); cảnh báo ngắn → Telegram. **Cảnh báo có thể chứa số liệu
+  deal** — cân nhắc trước khi bật Telegram cho deal nhạy cảm (`--no-telegram` chỉ in ra màn hình).
+- Mặc định dùng dịch vụ không lưu / không huấn luyện: Groq + Zero Data Retention. Gemini gói free **không** đạt yêu
+  cầu này — chỉ để thử nghiệm.
+- Không commit lên Git: `.env`, `hop_*/`, `compare*.md`, mọi file âm thanh, `deal_*.md` (trừ file mẫu). `.gitignore`
+  đã chặn sẵn; đừng dùng `git add -f` với các file này. **Repo hiện đang public** — càng phải giữ nguyên tắc này.
+- File tạm chứa hồ sơ deal (system prompt cho Claude) được tạo trong thư mục tạm của hệ điều hành và xóa khi chương
+  trình kết thúc. Claude chạy không có công cụ nào, trong thư mục trống, và không lưu phiên hội thoại.
+- Không đưa file `.env` cho người khác. Lộ khóa thì thu hồi và tạo khóa mới.
+- Cảnh báo chỉ là **gợi ý**: máy có thể nghe nhầm số. Kiểm tra lại trước khi dùng để phản bác.
+
+---
+
+## 10. Mẹo dùng thực tế
+
+- Âm thanh rõ là yếu tố quan trọng nhất: đặt laptop giữa bàn hoặc cắm mic hội nghị USB đa hướng.
+- Chạy thử 1–2 cuộc họp nội bộ trước để chỉnh `MIN_SEVERITY`, tránh rung liên tục.
+- Nếu chương trình báo "hai đoạn liên tiếp gần như im lặng": kiểm tra mic có đang tắt tiếng hoặc chọn nhầm thiết bị
+  (`--list-devices`, `--device`).
+
+---
+
+## 11. Kiểm thử
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+```bash
+python -m pytest
+```
+
+Toàn bộ test dùng mock, không gọi dịch vụ thật và không cần khóa. Thứ tự chạy thử thật trên máy anh:
+
+1. `claude -p "xin chào"` trả lời được.
+2. `compare` với Groq và Gemini trên một file ngắn.
+3. `run --file ... --no-telegram` toàn luồng.
+4. `run --file ...` có Telegram.
+5. `run` thu từ mic trong một cuộc họp nội bộ.
+
+---
+
+## 12. Sự cố thường gặp
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `Không tìm thấy lệnh claude` | Cài Claude Code, mở lại terminal; hoặc đặt `CLAUDE_BIN` trong `.env` trỏ tới file chạy |
+| `claude -p báo lỗi ... login` | Chạy `claude` và đăng nhập lại bằng gói Claude |
+| `Chưa chọn model Gemini` | Đặt `GEMINI_STT_MODEL` trong `.env` hoặc dùng `--stt gemini-3.5-transcribe` |
+| `Groq từ chối yêu cầu — HTTP 401` | Sai `GROQ_API_KEY` |
+| Liên tục báo 429 | Chạm hạn mức gói free; chương trình tự chờ. Xem hạn mức ở trang Limits của Groq / Rate limit của AI Studio |
+| `Không mở được mic` | `--list-devices` rồi chọn `--device`; trên Mac cấp quyền Microphone cho Terminal trong System Settings → Privacy |
+| Không thấy tin Telegram | Đã nhắn cho bot ít nhất một tin chưa? `TELEGRAM_CHAT_ID` đúng chưa? |
+| Chữ tiếng Việt lỗi font trên Windows | Dùng Windows Terminal hoặc PowerShell bản mới |
+
+---
+
+## 13. Ghi chú kỹ thuật
+
+- Mã nguồn trong `meeting_copilot/`. Mọi khâu chép lời cài chung interface `Transcriber` (`stt/base.py`): thêm dịch vụ
+  mới chỉ cần thêm một file trong `stt/` và một nhánh trong `stt/__init__.py`.
+- `reference/` là bản mẫu ban đầu (Soniox + Anthropic API), giữ lại để tham khảo; không còn được dùng.
+- Soniox: model `stt-rt-v6` (đổi bằng `SONIOX_MODEL`), khóa gửi qua header Authorization, kết thúc luồng bằng khung
+  text rỗng. Khi rớt kết nối, chương trình tự nối lại; vài giây âm thanh đang gửi dở lúc rớt có thể mất.
+- Model Gemini và hạn mức thay đổi theo thời gian — khi Google đổi model, chỉ cần sửa `GEMINI_STT_MODEL`.
