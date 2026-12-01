@@ -7,6 +7,7 @@ Hạn mức gói free (12/2026): 20 lượt/phút, 2.000 lượt/ngày, 7.200 gi
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 
 import httpx
 
@@ -47,6 +48,7 @@ class GroqTranscriber(ChunkedTranscriber):
         self.language = language
         self.budget: PromptBudget = build_whisper_prompt(terms or [])
         self.prompt = self.budget.prompt
+        self._term_keys = [k for k in (_NORM.sub("", t.casefold()) for t in self.budget.used) if len(k) >= 3]
         self._client = client or httpx.Client(timeout=timeout)
 
     def transcribe_chunk(self, chunk: AudioChunk, prev_text: str) -> str:
@@ -79,18 +81,40 @@ class GroqTranscriber(ChunkedTranscriber):
     def _clean(self, body: dict) -> str:
         segments = body.get("segments")
         if isinstance(segments, list) and segments:
-            kept = []
-            for seg in segments:
-                # Whisper hay "bịa" chữ trên đoạn im lặng: bỏ đoạn mà chính model cho là không có tiếng nói.
-                if seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -1.0:
-                    continue
-                kept.append((seg.get("text") or "").strip())
-            text = " ".join(t for t in kept if t)
+            texts = [(seg.get("text") or "").strip() for seg in segments if not _model_says_silent(seg)]
         else:
-            text = (body.get("text") or "").strip()
-        # Trên nền im lặng, Whisper đôi khi chép lại chính prompt thuật ngữ.
-        if text and self.prompt:
-            norm_text, norm_prompt = _NORM.sub("", text.casefold()), _NORM.sub("", self.prompt.casefold())
-            if len(norm_text) >= 12 and norm_text in norm_prompt:
-                return ""
-        return text
+            texts = [(body.get("text") or "").strip()]
+        kept = [t for t in texts if t and not self._is_hallucination(t)]
+        return " ".join(kept)
+
+    def _is_hallucination(self, text: str) -> bool:
+        """Câu Whisper hay tự "bịa" khi đoạn âm thanh không có người nói."""
+        low = text.casefold()
+        if any(p in low for p in _HALLUCINATION_PHRASES):
+            return True
+        words = [w for w in (_NORM.sub("", w) for w in low.split()) if w]
+        # Câu rất ngắn kiểu lời chào cuối video YouTube: "... và các bạn nhé."
+        if len(words) <= 6 and low.rstrip(" .!?…").endswith(_SHORT_OUTRO):
+            return True
+        # Chép lại chính danh sách thuật ngữ trong prompt (toàn văn, hoặc một thuật ngữ đứng một mình).
+        norm = "".join(words)
+        if norm and self.prompt:
+            if len(norm) >= 12 and norm in _NORM.sub("", self.prompt.casefold()):
+                return True
+            if len(words) <= 2 and any(SequenceMatcher(None, norm, t).ratio() >= 0.75 for t in self._term_keys):
+                return True
+        return False
+
+
+def _model_says_silent(seg: dict) -> bool:
+    # Chính Whisper đánh giá đoạn này không có tiếng nói và chép không tự tin.
+    return seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -1.0
+
+
+# Các câu Whisper tiếng Việt hay bịa ra (học từ phụ đề YouTube). So khớp sau khi chuyển chữ thường.
+_HALLUCINATION_PHRASES = (
+    "đăng ký kênh", "đăng kí kênh", "ủng hộ kênh", "theo dõi kênh", "bấm chuông", "nhấn chuông",
+    "like và share", "like, share", "subscribe", "cảm ơn các bạn đã theo dõi", "cảm ơn các bạn đã xem",
+    "hẹn gặp lại các bạn trong", "ghiền mì gõ", "subtitles by", "amara.org", "vietsub",
+)
+_SHORT_OUTRO = ("các bạn nhé", "các bạn nha")

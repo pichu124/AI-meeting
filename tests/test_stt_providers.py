@@ -91,6 +91,42 @@ def test_groq_drops_hallucinated_segments_and_prompt_echo():
     assert groq_with(lambda r: httpx.Response(200, json=echo)).transcribe_chunk(chunk(), "") == ""
 
 
+@pytest.mark.parametrize("text", [
+    "Các bạn có thể nhớ đăng ký kênh để ủng hộ kênh của mình nhé.",   # gặp thật trên ghi âm họp
+    "Hãy subscribe cho kênh Ghiền Mì Gõ để không bỏ lỡ những video hấp dẫn",
+    "ĐĐCĐ và các bạn nhé.",                                          # gặp thật: thuật ngữ + lời chào
+    "ĐHĐCĐ",                                                         # gặp thật: một thuật ngữ đứng một mình
+    "EV/EBITDA.",
+    "Cảm ơn các bạn đã theo dõi.",
+])
+def test_groq_drops_typical_whisper_hallucinations(text):
+    t = GroqTranscriber("k", terms=TERMS + ["ĐHĐCĐ"],
+                        client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"text": text}))))
+    assert t.transcribe_chunk(chunk(), "") == ""
+
+
+@pytest.mark.parametrize("text", [
+    "pre-money valuation của bên này là 35 triệu đúng không anh?",
+    "Lock-up 6 tháng thôi.",                       # câu ngắn có thuật ngữ nhưng là lời nói thật
+    "Phát hành riêng lẻ cho Công ty ABC",
+    "Vâng, em gửi lại cho các bạn nhé, cụ thể là bản term sheet sửa đổi hôm qua.",
+    "ĐHĐCĐ thường niên năm nay đã thông qua kế hoạch tăng vốn",
+])
+def test_groq_keeps_real_speech(text):
+    t = GroqTranscriber("k", terms=TERMS + ["ĐHĐCĐ", "lock-up"],
+                        client=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"text": text}))))
+    assert t.transcribe_chunk(chunk(), "") == text
+
+
+def test_groq_drops_only_the_hallucinated_segment_in_a_chunk():
+    body = {"text": "", "segments": [
+        {"text": " Các bạn có thể nhớ đăng ký kênh để ủng hộ kênh của mình nhé.", "no_speech_prob": 0.1, "avg_logprob": -0.3},
+        {"text": " nếu mà mình gọi được vốn thì", "no_speech_prob": 0.05, "avg_logprob": -0.2},
+    ]}
+    t = groq_with(lambda r: httpx.Response(200, json=body))
+    assert t.transcribe_chunk(chunk(), "") == "nếu mà mình gọi được vốn thì"
+
+
 def test_groq_prompt_is_truncated_top_down_with_warning():
     terms = [f"thuật ngữ quan trọng số {i}" for i in range(80)]
     t = GroqTranscriber("k", terms=terms, client=httpx.Client(transport=httpx.MockTransport(lambda r: None)))
