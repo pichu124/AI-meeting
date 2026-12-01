@@ -149,3 +149,39 @@ def test_split_transcript_boundaries():
     assert [len(p) for p in parts] == [100, 100, 50]
     parts = split_transcript("\n".join(["dòng"] * 50), 30)
     assert all(len(p) <= 30 for p in parts) and "\n".join(parts) == "\n".join(["dòng"] * 50)
+
+
+# ------------------------------------------------------------------ chế độ nhận xét (--notes)
+def make_with_notes(tmp_path, *replies):
+    transcript, claude, notifier, logs = Transcript(), FakeClaude(*replies), FakeNotifier(), []
+    a = Analyzer(transcript, claude, PROFILE, AlertFilter(2, 60), AlertLog(tmp_path / "canh_bao.log"),
+                 notifier, min_new_chars=20, log=logs.append, note_path=tmp_path / "nhan_xet.log")
+    return a, transcript, claude, notifier, logs
+
+
+def test_notes_mode_prints_and_saves_note_even_without_alerts(tmp_path):
+    a, t, claude, notifier, logs = make_with_notes(
+        tmp_path, '{"alerts":[],"note":"Đối tác trình bày mô hình BNPL, chưa nêu số liệu nào mâu thuẫn hồ sơ."}')
+    t.add_chunk("Platform này kết nối người bán hàng với các công ty Buy Now Pay Later.", 0)
+    assert a.analyze_once() == 0
+    assert "CHẾ ĐỘ NHẬN XÉT" in claude.calls[0][0]                         # prompt có yêu cầu nhận xét
+    assert any(m == "💭 Claude: Đối tác trình bày mô hình BNPL, chưa nêu số liệu nào mâu thuẫn hồ sơ." for m in logs)
+    assert notifier.sent == []                                                # nhận xét KHÔNG gửi Telegram
+    saved = (tmp_path / "nhan_xet.log").read_text(encoding="utf-8")
+    assert "Đối tác trình bày mô hình BNPL" in saved
+
+
+def test_notes_mode_alerts_still_sent_and_missing_note_is_reported(tmp_path):
+    a, t, _, notifier, logs = make_with_notes(tmp_path, ALERT)               # Claude quên trường note
+    t.add_chunk("Lợi nhuận sau thuế năm 2025 là 90 tỷ đồng.", 0)
+    assert a.analyze_once() == 1 and notifier.sent == ["⚠️ Họ nói LNST 90 tỷ ≠ hồ sơ 72 tỷ"]
+    assert any("không gửi nhận xét" in m for m in logs)
+
+
+def test_default_mode_has_no_note_request_and_no_note_file(tmp_path):
+    a, t, claude, _, logs = make(tmp_path, '{"alerts":[],"note":"bỏ qua"}')
+    t.add_chunk("Một đoạn trao đổi bình thường về lịch làm việc.", 0)
+    a.analyze_once()
+    assert "CHẾ ĐỘ NHẬN XÉT" not in claude.calls[0][0]
+    assert not any(m.startswith("💭") for m in logs)
+    assert not (tmp_path / "nhan_xet.log").exists()

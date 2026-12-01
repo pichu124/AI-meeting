@@ -35,8 +35,17 @@ Chỉ trả về JSON hợp lệ, không thêm chữ nào khác, không dùng kh
 Không có gì đáng cảnh báo thì trả về: {"alerts":[]}"""
 
 
-def analysis_system_prompt(profile: str) -> str:
-    return f"{ANALYSIS_SYSTEM}\n\n===== HỒ SƠ DEAL =====\n{profile.strip()}\n===== HẾT HỒ SƠ ====="
+ANALYSIS_NOTE_ADDON = """
+CHẾ ĐỘ NHẬN XÉT (chỉ hiện trên màn hình laptop của bên mình, không gửi đi):
+Thêm trường "note" vào JSON, LUÔN có kể cả khi "alerts" rỗng: 1–2 câu tiếng Việt, tối đa 35 chữ, nói ĐOẠN MỚI đang bàn gì,
+bên nào đang nói / đề xuất gì, và vì sao có hoặc không có cảnh báo (vd "không có số liệu mâu thuẫn hồ sơ").
+Quy tắc "im lặng là mặc định" vẫn áp dụng cho "alerts": nhận xét KHÔNG phải lý do để thêm cảnh báo.
+Dạng trả về: {"alerts":[...],"note":"..."}"""
+
+
+def analysis_system_prompt(profile: str, with_note: bool = False) -> str:
+    head = ANALYSIS_SYSTEM + (ANALYSIS_NOTE_ADDON if with_note else "")
+    return f"{head}\n\n===== HỒ SƠ DEAL =====\n{profile.strip()}\n===== HẾT HỒ SƠ ====="
 
 
 def analysis_user_message(context: str, new: str, sent: list[str]) -> str:

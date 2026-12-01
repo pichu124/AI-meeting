@@ -34,6 +34,7 @@ class Settings:
     chunk_sec: int = 30
     chunk_overlap_sec: float = 1.5
     silence_rms: int = 50
+    show_notes: bool = False
 
 
 def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> int:
@@ -60,6 +61,17 @@ def _float(env: Mapping[str, str], key: str, default: float, lo: float, hi: floa
     if not lo <= val <= hi:
         raise ConfigError(f"{key}={val} nằm ngoài khoảng cho phép {lo}–{hi}.")
     return val
+
+
+def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
+    raw = (env.get(key) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "yes", "on", "y", "co", "có"):
+        return True
+    if raw in ("0", "false", "no", "off", "n", "khong", "không"):
+        return False
+    raise ConfigError(f"{key}={raw!r} không hợp lệ. Dùng 1 (bật) hoặc 0 (tắt).")
 
 
 def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
@@ -97,6 +109,7 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
         chunk_sec=chunk_sec,
         chunk_overlap_sec=overlap,
         silence_rms=_int(env, "SILENCE_RMS", 50, 0, 10000),
+        show_notes=_bool(env, "SHOW_NOTES", False),
     )
 
 

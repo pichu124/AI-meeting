@@ -7,8 +7,9 @@ from __future__ import annotations
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
-from .alerts import SENT, SENT_LATE, AlertFilter, AlertLog, parse_alerts
+from .alerts import SENT, SENT_LATE, AlertFilter, AlertLog, parse_analysis
 from .claude_cli import ClaudeCLI, ClaudeError
 from .prompts import analysis_system_prompt, analysis_user_message
 from .telegram import Notifier
@@ -21,10 +22,12 @@ SLOW_STARTUP_SEC = 8.0
 class Analyzer:
     def __init__(self, transcript: Transcript, claude: ClaudeCLI, profile: str, alert_filter: AlertFilter,
                  alert_log: AlertLog, notifier: Notifier, interval_sec: float = 60, min_new_chars: int = 150,
-                 log=print):
+                 log=print, note_path: Path | None = None):
         self.transcript = transcript
         self.claude = claude
-        self.system_prompt = analysis_system_prompt(profile)
+        # note_path có giá trị = bật chế độ nhận xét: in lên màn hình và ghi vào file, không gửi Telegram.
+        self.note_path = Path(note_path) if note_path else None
+        self.system_prompt = analysis_system_prompt(profile, with_note=self.note_path is not None)
         self.filter = alert_filter
         self.alert_log = alert_log
         self.notifier = notifier
@@ -62,6 +65,14 @@ class Analyzer:
                 self._log(f"\n(Lỗi vòng phân tích: {type(e).__name__}: {e})")
                 next_run = time.monotonic() + self.interval_sec
 
+    def _write_note(self, stamp: str, note: str) -> None:
+        self._log(f"💭 Claude: {note}")
+        try:
+            with self.note_path.open("a", encoding="utf-8") as f:
+                f.write(f"{stamp} | {note}\n")
+        except OSError:
+            pass
+
     def flush_held(self, force: bool = False) -> int:
         """Gửi các cảnh báo đã giữ lại vì khoảng nghỉ, khi khoảng nghỉ đã hết."""
         due = self.filter.release_due(force=force)
@@ -91,9 +102,11 @@ class Analyzer:
         self.calls += 1
         self.latencies.append(result.seconds)
 
-        alerts = parse_alerts(result.text)
+        alerts, note = parse_analysis(result.text)
         stamp = datetime.now().strftime("%H:%M:%S")
         self._log(f"\n[{stamp}] Claude soi {len(new)} ký tự trong {result.timing()} → {len(alerts)} cảnh báo")
+        if self.note_path is not None:
+            self._write_note(stamp, note or "(Claude không gửi nhận xét lượt này)")
         overhead = result.overhead_seconds
         if overhead is not None and overhead > SLOW_STARTUP_SEC and not self._slow_hint_shown:
             self._slow_hint_shown = True

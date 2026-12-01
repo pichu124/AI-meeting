@@ -211,6 +211,7 @@ Bấm Ctrl+C cũng lưu được transcript (bấm lần hai để bỏ qua biê
 | `--no-telegram` | Chỉ in cảnh báo ra màn hình |
 | `--no-summary` | Không tạo biên bản |
 | `--quiet` | Không in transcript trực tiếp ra màn hình |
+| `--notes` | Sau **mỗi** lượt soi, in nhận xét ngắn của Claude lên màn hình (`💭 Claude: ...`), kể cả khi không có cảnh báo. Không gửi Telegram. Đặt `SHOW_NOTES=1` trong `.env` để luôn bật |
 
 ### Kết quả
 
@@ -218,6 +219,7 @@ Mỗi phiên tạo một thư mục `hop_YYYYMMDD_HHMM/`:
 
 - `transcript.txt` — lời thoại kèm mốc thời gian (ghi liên tục trong lúc họp, nên không mất khi có sự cố).
 - `canh_bao.log` — **mọi** cảnh báo, kể cả loại không gửi đi, kèm lý do (dưới mức tối thiểu / trùng / giữ lại).
+- `nhan_xet.log` — chỉ có khi bật `--notes`: nhận xét của Claude sau từng lượt soi.
 - `bien_ban.md` — tóm tắt; số liệu và cam kết đối tác nêu; điểm sai hoặc thiếu căn cứ **chưa được phản hồi** kèm gợi
   ý; việc cần làm tiếp; nháp email follow-up. Chỗ nghi do chép lời sai được đánh dấu `(?)`.
 - `am_thanh_chua_chep/` — chỉ xuất hiện khi còn đoạn âm thanh chưa chép được lúc kết thúc (xem mục 8).
@@ -235,6 +237,10 @@ Mỗi phiên tạo một thư mục `hop_YYYYMMDD_HHMM/`:
 | `CLAUDE_MODEL` | sonnet | `haiku` nhanh và nhẹ hạn mức hơn; `opus` kỹ hơn nhưng chậm và tốn hơn |
 | `CHUNK_SEC` | 30 | Độ dài mỗi đoạn gửi đi chép lời (Groq, Gemini) |
 | `GROQ_MODEL` | whisper-large-v3 | `whisper-large-v3-turbo` nhanh hơn, kém chính xác hơn một chút |
+
+**Muốn biết Claude đang "nghĩ" gì** dù không có cảnh báo: chạy với `--notes`. Mỗi lượt soi sẽ in một dòng như
+`💭 Claude: Đối tác trình bày mô hình BNPL, chưa nêu số liệu nào mâu thuẫn hồ sơ.` Nhận xét chỉ hiện trên màn hình
+laptop và ghi vào `nhan_xet.log`, không gửi Telegram, không tốn thêm lượt gọi Claude.
 
 Các cảnh báo trong cùng một lượt soi được gộp thành một lần rung. Cảnh báo trùng hoặc gần giống cảnh báo trước đó
 bị chặn. Mỗi cảnh báo tối đa 20 chữ để đọc lướt được trên đồng hồ.

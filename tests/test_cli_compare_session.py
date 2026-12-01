@@ -28,6 +28,14 @@ def test_defaults_when_nothing_configured():
     assert (s.min_new_chars, s.min_severity, s.alert_cooldown_sec, s.chunk_sec) == (150, 2, 60, 30)
 
 
+def test_show_notes_setting():
+    assert settings_from_env({}).show_notes is False
+    assert settings_from_env({"SHOW_NOTES": "1"}).show_notes is True
+    assert settings_from_env({"SHOW_NOTES": "0"}).show_notes is False
+    with pytest.raises(ConfigError):
+        settings_from_env({"SHOW_NOTES": "lúc có lúc không"})
+
+
 def test_env_overrides_and_validation():
     s = settings_from_env({"STT_PROVIDER": "Gemini", "GEMINI_TIER": "paid", "GEMINI_STT_MODEL": "gemini-3.8-flash",
                            "ANALYZE_EVERY_SEC": "90", "CHUNK_SEC": " 20 "})
@@ -94,7 +102,8 @@ def test_cli_flags():
     a = p.parse_args(["run", "--profile", "deal_abc.md", "--file", "x.m4a", "--speed", "2", "--device", "3",
                       "--stt", "gemini-3.8-flash", "--no-telegram", "--no-summary", "--quiet"])
     assert (a.profile, a.file, a.speed, a.device, a.stt) == ("deal_abc.md", "x.m4a", 2.0, "3", "gemini-3.8-flash")
-    assert a.no_telegram and a.no_summary and a.quiet and not a.list_devices
+    assert a.no_telegram and a.no_summary and a.quiet and not a.list_devices and not a.notes
+    assert p.parse_args(["run", "--notes"]).notes
     assert p.parse_args(["run", "--list-devices"]).list_devices
     c = p.parse_args(["compare", "--file", "x.m4a", "--stt", "groq,gemini-3.5-transcribe,gemini-3.8-flash"])
     assert c.out == "compare.md" and c.profile == "deal_profile.md"

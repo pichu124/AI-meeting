@@ -45,6 +45,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-telegram", action="store_true", help="không gửi Telegram, chỉ in ra màn hình")
     run.add_argument("--no-summary", action="store_true", help="không tạo biên bản sau họp")
     run.add_argument("--quiet", action="store_true", help="không in transcript trực tiếp ra màn hình")
+    run.add_argument("--notes", action="store_true",
+                     help="in nhận xét ngắn của Claude sau MỖI lượt soi (chỉ trên màn hình, không gửi Telegram)")
 
     cmp_ = sub.add_parser("compare", help="chạy một file qua nhiều khâu chép lời, xuất compare.md")
     cmp_.add_argument("--file", required=True, help="file ghi âm (cần ffmpeg)")
@@ -79,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         spec = parse_stt_spec(args.stt or settings.stt_provider, settings)
         run_meeting(settings, spec, profile_path=args.profile, file=args.file, speed=args.speed,
                     device=device, use_telegram=not args.no_telegram, make_summary=not args.no_summary,
-                    quiet=args.quiet)
+                    quiet=args.quiet, show_notes=True if args.notes else None)
         return 0
     except (ConfigError, AudioError, ClaudeError, FileNotFoundError) as e:
         print(f"❌ {e}", file=sys.stderr)

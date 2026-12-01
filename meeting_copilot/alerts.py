@@ -51,17 +51,27 @@ def _iter_json_objects(raw: str):
         i = raw.find("{", end)
 
 
-def parse_alerts(raw: str) -> list[Alert]:
-    """Đọc `{"alerts":[...]}` từ câu trả lời của Claude. Không parse được → danh sách rỗng."""
+MAX_NOTE_CHARS = 400
+
+
+def parse_analysis(raw: str) -> tuple[list[Alert], str]:
+    """Đọc `{"alerts":[...], "note":"..."}` từ câu trả lời của Claude → (cảnh báo, nhận xét)."""
     if not raw or not raw.strip():
-        return []
-    items = None
+        return [], ""
     for obj in _iter_json_objects(raw):
         if isinstance(obj, dict) and isinstance(obj.get("alerts"), list):
-            items = obj["alerts"]
-            break
-    if items is None:
-        return []
+            note = obj.get("note")
+            note = " ".join(note.split())[:MAX_NOTE_CHARS] if isinstance(note, str) else ""
+            return _alerts_from(obj["alerts"]), note
+    return [], ""
+
+
+def parse_alerts(raw: str) -> list[Alert]:
+    """Đọc `{"alerts":[...]}` từ câu trả lời của Claude. Không parse được → danh sách rỗng."""
+    return parse_analysis(raw)[0]
+
+
+def _alerts_from(items: list) -> list[Alert]:
     out: list[Alert] = []
     for a in items:
         if not isinstance(a, dict):

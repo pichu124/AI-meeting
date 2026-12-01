@@ -63,7 +63,7 @@ def _watch_keyboard(stop: threading.Event) -> None:
 def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: str | None = None,
                 speed: float = 1.0, device=None, use_telegram: bool = True, make_summary: bool = True,
                 quiet: bool = False, base_dir: Path | None = None, claude: ClaudeCLI | None = None,
-                watch_keyboard: bool = True) -> Path:
+                watch_keyboard: bool = True, show_notes: bool | None = None) -> Path:
     """Chạy một phiên họp tới khi gõ q + Enter / Ctrl+C / hết file. Trả về thư mục kết quả."""
     profile = load_profile(profile_path)
     terms = extract_terms(profile)
@@ -80,6 +80,7 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
     if use_telegram and not notifier.enabled:
         print("(Chưa cấu hình Telegram — cảnh báo chỉ in ra màn hình.)")
 
+    show_notes = settings.show_notes if show_notes is None else show_notes
     outdir = make_outdir(base_dir)
     transcript = Transcript(outdir / "transcript.txt")
     analyzer = Analyzer(
@@ -87,10 +88,11 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
         AlertFilter(settings.min_severity, settings.alert_cooldown_sec),
         AlertLog(outdir / "canh_bao.log"), notifier,
         interval_sec=settings.analyze_every_sec, min_new_chars=settings.min_new_chars,
+        note_path=(outdir / "nhan_xet.log") if show_notes else None,
     )
 
     print(f"Chép lời: {transcriber.label} ({len(terms)} thuật ngữ) | Phân tích: Claude ({settings.claude_model}) "
-          f"mỗi {settings.analyze_every_sec}s | Kết quả: {outdir}/")
+          f"mỗi {settings.analyze_every_sec}s{' + nhận xét' if show_notes else ''} | Kết quả: {outdir}/")
 
     def on_segment(seg):
         added = transcript.add_segment(seg)

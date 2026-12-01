@@ -140,3 +140,14 @@ def test_log_records_every_alert_including_unsent(tmp_path):
     assert "KHÔNG GỬI (dưới mức tối thiểu)" in lines[1]
     assert "KHÔNG GỬI (trùng)" in lines[2]
     assert "CHƯA GỬI" in lines[3]
+
+
+def test_parse_analysis_returns_note():
+    from meeting_copilot.alerts import parse_analysis
+    alerts, note = parse_analysis('Kết quả: {"alerts":[{"type":"GOI_Y","severity":2,"message":"Nêu P/E 11,5x"}],'
+                                  '"note":"  Đối tác nêu   định giá ngành. "}')
+    assert [a.message for a in alerts] == ["Nêu P/E 11,5x"] and note == "Đối tác nêu định giá ngành."
+    assert parse_analysis('{"alerts":[]}') == ([], "")
+    assert parse_analysis('{"alerts":[],"note":123}') == ([], "")
+    assert parse_analysis("không phải json") == ([], "")
+    assert len(parse_analysis('{"alerts":[],"note":"%s"}' % ("x" * 1000))[1]) == 400
