@@ -18,7 +18,7 @@ from .summary import build_minutes
 from .telegram import Notifier
 from .transcript import Transcript
 
-FINISH_TIMEOUT_SEC = 90  # chờ chép nốt các đoạn cuối khi kết thúc
+FINISH_TIMEOUT_SEC = 180  # chờ chép nốt các đoạn cuối khi kết thúc
 
 
 def make_outdir(base: Path | None = None, now: datetime | None = None) -> Path:

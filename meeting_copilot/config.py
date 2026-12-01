@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 STT_PROVIDERS = ("groq", "gemini", "soniox")
+MAX_CHUNK_SEC = 300
 GEMINI_TIERS = ("free", "paid")
 
 
@@ -87,7 +88,9 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
     if tier not in GEMINI_TIERS:
         raise ConfigError(f"GEMINI_TIER={tier!r} không hợp lệ. Chọn free hoặc paid.")
 
-    chunk_sec = _int(env, "CHUNK_SEC", 30, 10, 120)
+    # Tối đa 300 giây: đoạn dài giúp gói free (ít lượt gọi/ngày) dùng được lâu hơn, đổi lại cảnh báo đến chậm hơn.
+    # 300 giây WAV 16 kHz mono ≈ 9,6 MB — dưới giới hạn 25 MB của Groq và 20 MB/yêu cầu inline của Gemini.
+    chunk_sec = _int(env, "CHUNK_SEC", 30, 10, MAX_CHUNK_SEC)
     overlap = _float(env, "CHUNK_OVERLAP_SEC", 1.5, 0.0, 5.0)
     return Settings(
         stt_provider=provider,

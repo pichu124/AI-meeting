@@ -39,7 +39,7 @@ class GroqTranscriber(ChunkedTranscriber):
     name = "groq"
 
     def __init__(self, api_key: str, model: str = "whisper-large-v3", terms: list[str] | None = None,
-                 language: str = "vi", client: httpx.Client | None = None, timeout: float = 60.0, **kw):
+                 language: str = "vi", client: httpx.Client | None = None, timeout: float = 180.0, **kw):
         super().__init__(**kw)
         if not api_key:
             raise FatalError("Thiếu GROQ_API_KEY trong .env (lấy tại console.groq.com → API Keys).")

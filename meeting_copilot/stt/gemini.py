@@ -21,7 +21,7 @@ from .base import AudioChunk, ChunkedTranscriber, FatalError, RateLimitError, Tr
 
 MAX_CUSTOM_VOCABULARY = 1000
 LANGUAGE_CODES = ["vi-VN", "en-US"]
-REQUEST_TIMEOUT_MS = 60_000
+REQUEST_TIMEOUT_MS = 180_000
 
 FREE_TIER_WARNING = """\
 ╔══════════════════════════════════════════════════════════════════════════════╗

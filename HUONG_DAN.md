@@ -123,8 +123,16 @@ riêng; file này không bao giờ lên Git.
    tương tác (mặc định Interactions API lưu 1 ngày ở gói free, 55 ngày ở gói paid).
 6. Hạn mức gói free: xem tại https://aistudio.google.com/rate-limit. Đo thực tế 12/2026: **`gemini-3.8-flash` gói
    free chỉ cho 20 lượt gọi mỗi ngày** — tức khoảng 10 phút âm thanh, chỉ đủ chạy `compare` một file ngắn — và hay báo
-   quá tải (503). Muốn dùng `gemini-3.8-flash` cho cả cuộc họp thì phải bật Cloud Billing. `gemini-3.5-transcribe`
-   gói free không gặp giới hạn này trong lúc thử.
+   quá tải (503). **`gemini-3.5-transcribe` gói free chỉ cho 25 lượt gọi mỗi ngày.** Mỗi lượt là một đoạn
+   `CHUNK_SEC` giây, nên muốn dùng gói free được lâu hơn thì tăng `CHUNK_SEC` (xem mục 6):
+
+   | `CHUNK_SEC` | Âm thanh mỗi ngày (25 lượt) | Cảnh báo trong họp đến chậm khoảng |
+   |---|---|---|
+   | 30 (mặc định) | 12 phút | 1–2 phút |
+   | 120 | 50 phút | 3–4 phút |
+   | 300 (tối đa) | khoảng 2 giờ | 6–7 phút |
+
+   Dù còn lượt, gói free vẫn chỉ nên dùng cho họp nội bộ không nhạy cảm (xem điểm 3).
 
 ### Soniox (tùy chọn, trả phí)
 
@@ -238,7 +246,7 @@ Mỗi phiên tạo một thư mục `hop_YYYYMMDD_HHMM/`:
 | `ANALYZE_EVERY_SEC` | 60 | Bao lâu Claude soi một lần. Giảm thì cảnh báo sớm hơn nhưng tốn hạn mức gói Claude hơn |
 | `MIN_NEW_CHARS` | 150 | Chưa đủ chừng này ký tự mới thì chưa soi (tránh gọi Claude khi im lặng) |
 | `CLAUDE_MODEL` | sonnet | `haiku` nhanh và nhẹ hạn mức hơn; `opus` kỹ hơn nhưng chậm và tốn hơn |
-| `CHUNK_SEC` | 30 | Độ dài mỗi đoạn gửi đi chép lời (Groq, Gemini) |
+| `CHUNK_SEC` | 30 | Độ dài mỗi đoạn gửi đi chép lời (Groq, Gemini), 10–300 giây. Tăng lên để gói free Gemini dùng được lâu hơn (300 giây ≈ 2 giờ/ngày), nhưng cảnh báo đến chậm hơn tương ứng |
 | `GROQ_MODEL` | whisper-large-v3 | `whisper-large-v3-turbo` nhanh hơn, kém chính xác hơn một chút |
 
 **Muốn biết Claude đang "nghĩ" gì** dù không có cảnh báo: chạy với `--notes`. Mỗi lượt soi sẽ in một dòng như

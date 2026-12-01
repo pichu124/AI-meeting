@@ -28,6 +28,20 @@ def test_defaults_when_nothing_configured():
     assert (s.min_new_chars, s.min_severity, s.alert_cooldown_sec, s.chunk_sec) == (150, 2, 60, 30)
 
 
+def test_chunk_sec_accepts_up_to_300_seconds():
+    assert settings_from_env({"CHUNK_SEC": "300"}).chunk_sec == 300
+    assert settings_from_env({"CHUNK_SEC": "120"}).chunk_sec == 120
+    with pytest.raises(ConfigError, match="10–300"):
+        settings_from_env({"CHUNK_SEC": "301"})
+
+
+def test_long_chunks_fit_provider_upload_limits():
+    from meeting_copilot.audio import BYTES_PER_SEC, pcm_to_wav
+    wav = pcm_to_wav(b"\x00" * (300 * BYTES_PER_SEC))
+    assert len(wav) < 25 * 1024 * 1024                    # Groq: file tối đa 25 MB
+    assert len(wav) * 4 / 3 < 20 * 1024 * 1024            # Gemini: inline base64, tối đa 20 MB/yêu cầu
+
+
 def test_show_notes_setting():
     assert settings_from_env({}).show_notes is False
     assert settings_from_env({"SHOW_NOTES": "1"}).show_notes is True
