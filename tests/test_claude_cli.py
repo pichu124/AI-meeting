@@ -85,7 +85,14 @@ def test_result_and_latency(cli):
         r = c.ask("S", "U")
     assert r.text == '{"alerts":[]}'
     assert r.api_seconds == pytest.approx(1.557) and r.cost_usd == 0.0085
-    assert r.seconds >= 0 and "model 1.6s" in r.timing()
+    assert r.seconds >= 0
+
+
+def test_timing_text():
+    from meeting_copilot.claude_cli import ClaudeResult
+    assert ClaudeResult("x", seconds=4.6, api_seconds=1.5).timing() == "4.6s (model 1.5s + khởi động 3.1s)"
+    assert ClaudeResult("x", seconds=36.1, api_seconds=42.0).timing() == "36.1s"   # tra web: lượt gọi song song
+    assert ClaudeResult("x", seconds=2.0).timing() == "2.0s"
 
 
 def test_same_system_prompt_reuses_one_file(cli):
