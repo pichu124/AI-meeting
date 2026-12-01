@@ -42,10 +42,11 @@ pip install -r requirements.txt
 
 ### Windows (PowerShell)
 
-Cài Python 3.10 trở lên từ python.org (tick "Add python.exe to PATH"), rồi:
+Cài Python 3.10 trở lên từ python.org (tick "Add python.exe to PATH"), rồi chạy các lệnh dưới đây. Chỉ gõ phần lệnh,
+không gõ dấu nhắc `PS D:\...>` ở đầu dòng.
 
 ```bash
-winget install ffmpeg
+winget install --id Gyan.FFmpeg -e
 ```
 
 ```bash
@@ -53,8 +54,11 @@ py -m venv .venv
 ```
 
 ```bash
-.venv\Scripts\activate
+.\.venv\Scripts\Activate.ps1
 ```
+
+Phải có `.\` ở đầu. Thành công thì đầu dòng lệnh hiện `(.venv)`. Nếu báo "running scripts is disabled", chạy
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, gõ `Y`, rồi chạy lại lệnh trên.
 
 ```bash
 pip install -r requirements.txt
