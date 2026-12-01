@@ -153,7 +153,10 @@ liên tục và tách người nói ổn định.
 | Thuật ngữ từ hồ sơ | Có, nhưng **tối đa 224 token** (khoảng 30 thuật ngữ) | Có, tới 1.000 thuật ngữ | Có, đưa vào prompt | Có (`context.terms`) |
 | Tách người nói | Không | Không (API không cho bật cùng lúc với thuật ngữ) | Có nhãn `[Người A]`/`[Người B]` theo từng đoạn, có thể không nhất quán giữa các đoạn | Có, ổn định nhất |
 | Đánh dấu chỗ nghe không rõ | Không | Không | Có: `[không rõ]` | Không |
-| Chất lượng tiếng Việt | **Chưa đo trên ghi âm thật — anh tự đánh giá bằng lệnh `compare`** | như trên | như trên | như trên |
+| Chất lượng tiếng Việt (thử trên 5 phút ghi âm họp thật, 12/2026) | **Không ổn định**: mỗi lần chạy một khác, có lần mất khoảng 40% nội dung (cả đoạn có số liệu định giá); còn chữ bịa ở đoạn im lặng; nghe sai tên riêng khi hồ sơ chưa có thuật ngữ | **Tốt nhất**: đủ nội dung và số liệu, đúng tên riêng và thuật ngữ tiếng Anh; chép cả từ đệm ("cái cái cái") | Chưa đo được (hết hạn mức free) | Chưa đo |
+
+**Kết luận sau khi thử:** họp thật nên dùng `gemini-3.5-transcribe` gói **paid** (khoảng 0,3 USD/giờ). Groq vẫn là
+mặc định miễn phí, dùng tốt cho thử nghiệm nhưng có thể bỏ sót đoạn — và Claude không soi được phần bị sót.
 
 Giá Gemini lấy từ trang giá của Google tại thời điểm viết (12/2026) và có thể đổi; kiểm tra lại tại
 https://ai.google.dev/gemini-api/docs/pricing.
