@@ -15,6 +15,9 @@ from ..profile import PromptBudget, build_whisper_prompt
 from .base import AudioChunk, ChunkedTranscriber, FatalError, RateLimitError, TransientError
 
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+# Whisper xử lý theo cửa sổ 30 giây; gửi đoạn dài hơn thì chất lượng sụt mạnh (đo trên ghi âm họp thật).
+GROQ_MAX_CHUNK_SEC = 30
+UNCLEAR = "[không rõ]"
 _NORM = re.compile(r"[\W_]+", re.UNICODE)
 
 
@@ -84,7 +87,16 @@ class GroqTranscriber(ChunkedTranscriber):
             texts = [(seg.get("text") or "").strip() for seg in segments if not _model_says_silent(seg)]
         else:
             texts = [(body.get("text") or "").strip()]
-        kept = [t for t in texts if t and not self._is_hallucination(t)]
+        kept: list[str] = []
+        for t in texts:
+            if not t or self._is_hallucination(t):
+                continue
+            if _is_garbled(t):
+                # Có người nói nhưng Whisper chép ra mảnh vụn (vd "B c th nh th b scan tr"): báo cho Claude biết.
+                if not kept or kept[-1] != UNCLEAR:
+                    kept.append(UNCLEAR)
+                continue
+            kept.append(t)
         return " ".join(kept)
 
     def _is_hallucination(self, text: str) -> bool:
@@ -104,6 +116,15 @@ class GroqTranscriber(ChunkedTranscriber):
             if len(words) <= 2 and any(SequenceMatcher(None, norm, t).ratio() >= 0.75 for t in self._term_keys):
                 return True
         return False
+
+
+def _is_garbled(text: str) -> bool:
+    """Câu bị mất gần hết chữ có dấu, chỉ còn các mảnh 1–2 phụ âm ("C b c th v b h tr m k n h")."""
+    words = [w for w in (_NORM.sub("", w) for w in text.split()) if w and not w.isdigit()]
+    if len(words) < 6:
+        return False
+    fragments = sum(1 for w in words if len(w) <= 2 and w.isascii() and not any(v in w.lower() for v in "aeiouy"))
+    return fragments / len(words) >= 0.4
 
 
 def _model_says_silent(seg: dict) -> bool:

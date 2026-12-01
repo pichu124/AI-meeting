@@ -267,7 +267,7 @@ Mỗi phiên tạo một thư mục `hop_YYYYMMDD_HHMM/`:
 | `ANALYZE_EVERY_SEC` | 60 | Bao lâu Claude soi một lần. Giảm thì cảnh báo sớm hơn nhưng tốn hạn mức gói Claude hơn |
 | `MIN_NEW_CHARS` | 150 | Chưa đủ chừng này ký tự mới thì chưa soi (tránh gọi Claude khi im lặng) |
 | `CLAUDE_MODEL` | sonnet | `haiku` nhanh và nhẹ hạn mức hơn; `opus` kỹ hơn nhưng chậm và tốn hơn |
-| `CHUNK_SEC` | 30 | Độ dài mỗi đoạn gửi đi chép lời (Groq, Gemini), 10–300 giây. Tăng lên để gói free Gemini dùng được lâu hơn (300 giây ≈ 2 giờ/ngày), nhưng cảnh báo đến chậm hơn tương ứng |
+| `CHUNK_SEC` | 30 | Độ dài mỗi đoạn gửi đi chép lời, 10–300 giây. Tăng lên để gói free Gemini dùng được lâu hơn (300 giây ≈ 2 giờ/ngày), nhưng cảnh báo đến chậm hơn tương ứng. **Groq luôn dùng tối đa 30 giây**: thử trên ghi âm thật, gửi đoạn 5 phút cho Groq thì mất gần hết chữ có dấu |
 | `GROQ_MODEL` | whisper-large-v3 | `whisper-large-v3-turbo` nhanh hơn, kém chính xác hơn một chút |
 
 **Muốn biết Claude đang "nghĩ" gì** dù không có cảnh báo: chạy với `--notes`. Mỗi lượt soi sẽ in một dòng như

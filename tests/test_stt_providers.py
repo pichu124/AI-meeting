@@ -118,6 +118,27 @@ def test_groq_keeps_real_speech(text):
     assert t.transcribe_chunk(chunk(), "") == text
 
 
+def test_groq_marks_garbled_segments_as_unclear():
+    # Gặp thật khi gửi đoạn 5 phút cho Groq: chữ có dấu bị rơi mất.
+    body = {"text": "", "segments": [
+        {"text": " B c th nh th b scan tr data room v c b c th t ra", "no_speech_prob": 0.1, "avg_logprob": -0.4},
+        {"text": " C trong tr h g v th c v s d l g", "no_speech_prob": 0.1, "avg_logprob": -0.4},
+        {"text": " Thì nếu mà dùng DCF thì nó sẽ rơi vào tầm khoảng 35 triệu", "no_speech_prob": 0.05, "avg_logprob": -0.2},
+    ]}
+    t = groq_with(lambda r: httpx.Response(200, json=body))
+    assert t.transcribe_chunk(chunk(), "") == "[không rõ] Thì nếu mà dùng DCF thì nó sẽ rơi vào tầm khoảng 35 triệu"
+
+
+@pytest.mark.parametrize("text", [
+    "EV/EBITDA 7,8x so với P/E 11,5x của nhóm so sánh",
+    "Ok, BNPL và consumer finance ở VN đều cần eKYC",
+    "Q3 và Q4 năm 2026 doanh thu tăng 12% đó anh",
+])
+def test_groq_short_codes_and_abbreviations_are_not_garbled(text):
+    from meeting_copilot.stt.groq import _is_garbled
+    assert not _is_garbled(text)
+
+
 def test_groq_drops_only_the_hallucinated_segment_in_a_chunk():
     body = {"text": "", "segments": [
         {"text": " Các bạn có thể nhớ đăng ký kênh để ủng hộ kênh của mình nhé.", "no_speech_prob": 0.1, "avg_logprob": -0.3},

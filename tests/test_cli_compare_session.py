@@ -116,6 +116,19 @@ def test_make_transcriber_reports_missing_key_and_groq_truncation():
     assert any("224" in m and "lên đầu" in m for m in logs)       # in cảnh báo khi bị cắt bớt
 
 
+def test_groq_is_capped_at_30_second_chunks_but_gemini_keeps_chunk_sec():
+    logs = []
+    s = Settings(groq_api_key="k", gemini_api_key="k", chunk_sec=300)
+    groq = make_transcriber(SttSpec("groq", "whisper-large-v3"), s, [], log=logs.append)
+    assert groq.chunk_bytes == 30 * 32000
+    assert any("Groq: dùng đoạn 30 giây" in m for m in logs)
+    gem = make_transcriber(SttSpec("gemini", "gemini-3.5-transcribe"), s, [], log=logs.append)
+    assert gem.chunk_bytes == 300 * 32000
+    logs.clear()
+    make_transcriber(SttSpec("groq", "whisper-large-v3"), Settings(groq_api_key="k", chunk_sec=20), [], log=logs.append)
+    assert not any("Groq: dùng đoạn" in m for m in logs)
+
+
 def test_cli_flags():
     p = build_parser()
     a = p.parse_args(["run", "--profile", "deal_abc.md", "--file", "x.m4a", "--speed", "2", "--device", "3",

@@ -79,7 +79,12 @@ def make_transcriber(spec: SttSpec, settings: Settings, terms: list[str], *, fro
                     silence_rms=settings.silence_rms, log=log)
     try:
         if spec.provider == "groq":
-            from .groq import GroqTranscriber
+            from .groq import GROQ_MAX_CHUNK_SEC, GroqTranscriber
+            if settings.chunk_sec > GROQ_MAX_CHUNK_SEC:
+                # Whisper làm việc theo cửa sổ 30 giây; đoạn dài hơn chép hỏng nhiều (mất chữ có dấu).
+                log(f"(Groq: dùng đoạn {GROQ_MAX_CHUNK_SEC} giây thay vì CHUNK_SEC={settings.chunk_sec} — "
+                    f"Whisper chép đoạn dài kém chính xác. CHUNK_SEC lớn chỉ áp dụng cho Gemini.)")
+                chunk_kw["chunk_sec"] = GROQ_MAX_CHUNK_SEC
             t = GroqTranscriber(settings.groq_api_key, spec.model, terms, **chunk_kw)
             warning = t.budget.warning()
             if warning:
