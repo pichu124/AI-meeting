@@ -237,6 +237,7 @@ Bấm Ctrl+C cũng lưu được transcript (bấm lần hai để bỏ qua biê
 | `--stt ...` | Ghi đè khâu chép lời cho lần chạy này: `groq`, `gemini`, `soniox`, `gemini-3.5-transcribe`, `gemini-3.8-flash`, `whisper-large-v3-turbo` |
 | `--file ghi_am.m4a` | Chạy thử bằng file thay cho mic (cần ffmpeg) |
 | `--speed 2` | Tốc độ phát file khi chạy thử |
+| `--phone` | Nhận âm thanh từ **điện thoại** qua Tailscale thay cho mic laptop (xem mục 5b). `--port` đổi cổng nội bộ (mặc định 8765) |
 | `--list-devices` | Xem danh sách mic |
 | `--device 2` | Chọn mic theo số thứ tự hoặc tên |
 | `--no-telegram` | Chỉ in cảnh báo ra màn hình |
@@ -255,6 +256,74 @@ Mỗi phiên tạo một thư mục `hop_YYYYMMDD_HHMM/`:
 - `bien_ban.md` — tóm tắt; số liệu và cam kết đối tác nêu; điểm sai hoặc thiếu căn cứ **chưa được phản hồi** kèm gợi
   ý; việc cần làm tiếp; nháp email follow-up. Chỗ nghi do chép lời sai được đánh dấu `(?)`.
 - `am_thanh_chua_chep/` — chỉ xuất hiện khi còn đoạn âm thanh chưa chép được lúc kết thúc (xem mục 8).
+
+---
+
+## 5b. Chế độ điện thoại: chỉ mang điện thoại vào phòng họp
+
+Laptop ở nhà/văn phòng (bật, có mạng); điện thoại Android mở một trang web, thu âm và gửi về laptop qua Tailscale.
+Laptop chép lời, gọi Claude, gửi Telegram như bình thường; cảnh báo và nhận xét cũng hiện ngay trên trang.
+
+```
+Điện thoại (Chrome) ──Tailscale, HTTPS──▶ Laptop: chép lời → Claude → Telegram → biên bản
+```
+
+### Cài đặt một lần
+
+1. **Tailscale trên laptop:** cài từ https://tailscale.com/download, đăng nhập.
+2. **Tailscale trên điện thoại Android:** cài app Tailscale từ Play Store, đăng nhập **cùng tài khoản**.
+   Android chỉ chạy một VPN tại một thời điểm — khi họp phải tắt VPN khác (nếu có) để bật Tailscale.
+3. **Bật HTTPS cho mạng Tailscale:** vào trang quản trị Tailscale → **DNS** → bật **MagicDNS** và **HTTPS
+   Certificates**. (Trình duyệt chỉ cho dùng mic qua HTTPS.)
+4. **Mở cổng HTTPS 8443 trỏ vào Meeting Copilot** (chạy trên laptop, một lần duy nhất, cấu hình được giữ lại):
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:8765
+```
+
+   - Dùng cổng **8443** riêng để không đụng cấu hình `tailscale serve` của dự án khác (vd vnstock) đang dùng cổng 443.
+   - Xem cấu hình hiện có: `tailscale serve status`. Gỡ riêng cổng này: `tailscale serve --https=8443 off`.
+   - **Đừng chạy `tailscale serve reset`** — lệnh đó xóa cả cấu hình của các dự án khác.
+   - Nếu lệnh báo lỗi cú pháp (bản Tailscale cũ/mới khác nhau), chạy `tailscale serve --help` và gửi lỗi để chỉnh.
+5. **Cho laptop không ngủ khi gập nắp** (nếu để gập): Windows → Control Panel → Power Options → *Choose what closing
+   the lid does* → **Do nothing** (khi cắm sạc). Trong lúc họp chương trình tự giữ máy không ngủ.
+
+### Mỗi cuộc họp
+
+1. Trên laptop (trước khi đi):
+
+```bash
+python -m meeting_copilot run --phone --profile deal_abc.md --notes
+```
+
+   Chương trình in ra địa chỉ dạng `https://<tên-laptop>.<tên-mạng>.ts.net:8443/?t=...`. Mã `t=` cố định (lưu ở file
+   `.phone_token`, không lên Git) nên **lưu dấu trang trên điện thoại một lần** là lần sau mở lại được.
+   Nếu dùng Gemini gói free, laptop sẽ hỏi `y` — gõ trước khi rời đi.
+2. Trên điện thoại: bật Tailscale → mở dấu trang bằng **Chrome** → thấy "Đã kết nối laptop" → khi họp bắt đầu bấm
+   **Bắt đầu ghi**, cho phép dùng micro.
+3. Giữ trang mở, màn hình sáng (giảm độ sáng, úp máy xuống bàn). Trang tự giữ màn hình không tắt khi để yên.
+4. Họp xong bấm **Kết thúc họp** → laptop chép nốt, viết biên bản, báo qua Telegram và hiện trên trang.
+
+### Khi có sự cố
+
+| Chuyện xảy ra | Chương trình làm gì |
+|---|---|
+| **Mất 4G / Wi-Fi** | Mic vẫn thu, trang giữ tối đa **30 phút** âm thanh và **gửi bù** khi có mạng lại — transcript liền mạch. Đừng tải lại trang lúc đang mất mạng (phần đang giữ sẽ mất) |
+| **Lỡ tắt màn hình / chuyển app** | Mic **dừng**, đoạn đó **không thu được**. Sau ~15 giây laptop gửi Telegram "⚠️ Không nhận được âm thanh…" (đồng hồ rung). Mở lại màn hình: trang tự bật lại mic, nếu không thì bấm **Tiếp tục ghi**. Transcript ghi chú `[GHI CHÚ] Mất âm thanh 12:05–12:48` để biết đoạn nào hổng |
+| **Lỡ tải lại trang** | Cuộc họp trên laptop vẫn tiếp tục; bấm Bắt đầu ghi lại. Cảnh báo cũ vẫn hiện lại trên trang |
+| **Mở trang trên máy khác** | Kết nối mới thay kết nối cũ (trang cũ báo "Đã có thiết bị khác kết nối") |
+
+Android không có cách khóa nút nguồn như Guided Access của iPhone — để điện thoại ở chỗ không dễ chạm nhầm.
+Họp 1 giờ với màn hình sáng tốn khoảng 15–25% pin.
+
+### Bảo mật của chế độ điện thoại
+
+- Laptop chỉ nghe ở `127.0.0.1`, **không mở cổng nào ra internet**. Chỉ thiết bị trong mạng Tailscale của anh vào được
+  qua `tailscale serve`, và còn phải có mã `t=`.
+- **Không chia sẻ địa chỉ có mã `t=`.** Lộ mã thì xóa file `.phone_token` (chương trình tạo mã mới ở lần chạy sau),
+  hoặc tự đặt mã trong `.env`: `PHONE_TOKEN=...` (ít nhất 16 ký tự).
+- Âm thanh đi điện thoại → laptop qua kết nối mã hóa của Tailscale; trang **không lưu** âm thanh xuống điện thoại
+  (chỉ giữ tạm trong bộ nhớ khi mất mạng, gửi xong là xóa).
 
 ---
 

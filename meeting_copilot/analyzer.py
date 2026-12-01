@@ -22,11 +22,12 @@ SLOW_STARTUP_SEC = 8.0
 class Analyzer:
     def __init__(self, transcript: Transcript, claude: ClaudeCLI, profile: str, alert_filter: AlertFilter,
                  alert_log: AlertLog, notifier: Notifier, interval_sec: float = 60, min_new_chars: int = 150,
-                 log=print, note_path: Path | None = None):
+                 log=print, note_path: Path | None = None, on_note=None):
         self.transcript = transcript
         self.claude = claude
         # note_path có giá trị = bật chế độ nhận xét: in lên màn hình và ghi vào file, không gửi Telegram.
         self.note_path = Path(note_path) if note_path else None
+        self.on_note = on_note
         self.system_prompt = analysis_system_prompt(profile, with_note=self.note_path is not None)
         self.filter = alert_filter
         self.alert_log = alert_log
@@ -67,6 +68,8 @@ class Analyzer:
 
     def _write_note(self, stamp: str, note: str) -> None:
         self._log(f"💭 Claude: {note}")
+        if self.on_note:
+            self.on_note(note)
         try:
             with self.note_path.open("a", encoding="utf-8") as f:
                 f.write(f"{stamp} | {note}\n")

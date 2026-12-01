@@ -126,17 +126,24 @@ class Transcript:
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path else None
         self._entries: list[_Entry] = []
+        self._last_chunk = ""   # lời chép đoạn trước, để bỏ phần trùng do chồng lấn (bỏ qua ghi chú)
         self._lock = threading.RLock()
 
     # ---- ghi ----
     def add_chunk(self, text: str, start_sec: float | None = None) -> str:
         """Thêm kết quả chép của một đoạn âm thanh (Groq/Gemini). Trả về phần mới thực sự."""
         with self._lock:
-            prev = self._entries[-1].text if self._entries else ""
-            fresh = merge_overlap(prev, text or "")
+            fresh = merge_overlap(self._last_chunk, text or "")
             if not fresh:
                 return ""
+            self._last_chunk = fresh
             self._entries.append(_Entry(start_sec, None, fresh))
+            return self._render(self._entries[-1])
+
+    def add_note(self, text: str, start_sec: float | None = None) -> str:
+        """Ghi chú của chương trình (vd "[GHI CHÚ] Mất âm thanh 12:05–12:48"), không phải lời nói."""
+        with self._lock:
+            self._entries.append(_Entry(start_sec, None, f"[GHI CHÚ] {text.strip()}"))
             return self._render(self._entries[-1])
 
     def add_turn(self, text: str, speaker: str | None, start_sec: float | None = None) -> str:

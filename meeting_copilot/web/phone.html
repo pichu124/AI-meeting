@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#111418">
+<title>Meeting Copilot</title>
+<style>
+  :root { --bg:#111418; --card:#1b2027; --text:#e8eaed; --muted:#9aa0a6; --ok:#34a853; --warn:#fbbc04; --bad:#ea4335; --accent:#4c8bf5; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+         padding:16px; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+  h1 { font-size:18px; margin:0 0 12px; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .card { background:var(--card); border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+  #status { font-weight:600; }
+  #status.ok { color:var(--ok); } #status.warn { color:var(--warn); } #status.bad { color:var(--bad); }
+  #detail { color:var(--muted); font-size:14px; margin-top:4px; }
+  .meter { height:10px; background:#2a3038; border-radius:5px; overflow:hidden; margin-top:10px; }
+  .meter > div { height:100%; width:0; background:var(--ok); transition:width .1s; }
+  button { font:inherit; font-weight:600; border:0; border-radius:12px; padding:16px; width:100%; color:#fff; }
+  #startBtn { background:var(--accent); } #stopBtn { background:var(--bad); } #resumeBtn { background:var(--warn); color:#111; }
+  button:disabled { opacity:.45; }
+  .hidden { display:none !important; }
+  #feed { list-style:none; margin:0; padding:0; }
+  #feed li { border-left:4px solid var(--muted); padding:6px 10px; margin:0 0 8px; background:#151a20; border-radius:6px; white-space:pre-wrap; }
+  #feed li.alert { border-color:var(--bad); } #feed li.note { border-color:var(--accent); color:#c7d2e0; }
+  #feed li.status, #feed li.ended { border-color:var(--ok); }
+  #feed time { color:var(--muted); font-size:12px; margin-right:6px; }
+  #lines { color:var(--muted); font-size:14px; max-height:7.5em; overflow:hidden; }
+  .tip { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<h1>🎙 Meeting Copilot</h1>
+
+<div class="card">
+  <div id="status">Đang kết nối tới laptop…</div>
+  <div id="detail"></div>
+  <div class="meter"><div id="level"></div></div>
+</div>
+
+<div class="card">
+  <button id="startBtn" disabled>Bắt đầu ghi</button>
+  <button id="resumeBtn" class="hidden">Tiếp tục ghi (mic đã dừng)</button>
+  <button id="stopBtn" class="hidden">Kết thúc họp</button>
+  <p class="tip">Giữ trang này mở, màn hình luôn sáng (có thể giảm độ sáng, úp máy xuống bàn).
+     Khóa màn hình hoặc chuyển app là mic dừng. Nhớ xin phép đối tác trước khi ghi âm.</p>
+</div>
+
+<div class="card"><div class="tip">Lời chép gần nhất</div><div id="lines">—</div></div>
+<div class="card"><div class="tip">Cảnh báo &amp; nhận xét của Claude</div><ul id="feed"></ul></div>
+
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const SID = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
+const FRAME_MS = 100, FRAME_SAMPLES = 1600;          // 100 ms @ 16 kHz
+const MAX_BUFFER_FRAMES = 30 * 60 * 10;              // giữ tối đa 30 phút âm thanh khi mất mạng
+const $ = id => document.getElementById(id);
+
+let ws = null, welcomed = false, retry = 0;
+let queue = [];            // [{seq, gap, data:Int16Array}] chưa được laptop xác nhận
+let nextSend = 0;          // seq tiếp theo cần gửi
+let seq = 0, pendingGapMs = 0, lastFrameAt = 0;
+let recording = false, stopping = false, stopSent = false, ended = false;
+let stream = null, ctx = null, node = null, source = null, wakeLock = null;
+
+function setStatus(text, cls, detail) {
+  $("status").textContent = text; $("status").className = cls || "";
+  if (detail !== undefined) $("detail").textContent = detail;
+}
+function fmt(sec) { sec = Math.round(sec); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+function addFeed(kind, text, at) {
+  const li = document.createElement("li"); li.className = kind;
+  const t = document.createElement("time"); t.textContent = at || new Date().toLocaleTimeString("vi-VN");
+  li.appendChild(t); li.appendChild(document.createTextNode((kind === "note" ? "💭 " : "") + text));
+  $("feed").prepend(li);
+  while ($("feed").children.length > 40) $("feed").lastChild.remove();
+}
+function addLine(text) {
+  const box = $("lines"); if (box.textContent === "—") box.textContent = "";
+  box.textContent = (box.textContent + "\n" + text).split("\n").slice(-6).join("\n").trim();
+}
+
+// ---------------------------------------------------------------- kết nối
+function connect() {
+  const url = location.origin.replace(/^http/, "ws") + "/ws?t=" + encodeURIComponent(TOKEN);
+  ws = new WebSocket(url); ws.binaryType = "arraybuffer"; welcomed = false;
+  ws.onopen = () => { retry = 0; ws.send(JSON.stringify({ type: "hello", sid: SID })); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "welcome") {
+      welcomed = true;
+      dropAcked(m.expect); nextSend = Math.max(m.expect, queue.length ? queue[0].seq : seq);
+      if (m.ended) { showEnded("Cuộc họp trên laptop đã kết thúc."); return; }
+      $("startBtn").disabled = recording;
+      setStatus(recording ? "Đang ghi ✓" : "Đã kết nối laptop", "ok", recording ? "" : "Bấm Bắt đầu ghi khi cuộc họp bắt đầu.");
+      pump();
+    } else if (m.type === "ack") {
+      dropAcked(m.upto);
+      if (stopping && queue.length === 0) finishStop();
+    } else if (m.type === "alert") { addFeed("alert", m.text, m.at); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
+    else if (m.type === "note") addFeed("note", m.text, m.at);
+    else if (m.type === "line") addLine(m.text);
+    else if (m.type === "status") addFeed("status", m.text, m.at);
+    else if (m.type === "ended") { addFeed("ended", m.text, m.at); showEnded(m.text); }
+  };
+  ws.onclose = ev => {
+    welcomed = false; ws = null;
+    if (ended) return;
+    if (ev.code === 4000) { setStatus("Đã có thiết bị khác kết nối", "bad", "Trang này dừng gửi để tránh trùng."); return; }
+    const delay = Math.min(5000, 1000 * Math.pow(2, retry++));
+    setStatus("Mất kết nối laptop — đang nối lại…", "warn", queue.length ? "Đang giữ " + fmt(queue.length * FRAME_MS / 1000) + " âm thanh, sẽ gửi bù." : "");
+    setTimeout(connect, delay);
+  };
+  ws.onerror = () => {};
+}
+function dropAcked(upto) { while (queue.length && queue[0].seq < upto) queue.shift(); }
+
+function pump() {
+  if (!ws || !welcomed || ws.readyState !== 1) return;
+  while (queue.length) {
+    if (ws.bufferedAmount > 512 * 1024) { setTimeout(pump, 100); return; }   // đừng nhồi quá nhanh
+    const i = Math.max(0, nextSend - queue[0].seq);   // seq trong hàng đợi liên tiếp nhau
+    if (i >= queue.length) break;
+    const f = queue[i];
+    const buf = new ArrayBuffer(8 + f.data.byteLength), view = new DataView(buf);
+    view.setUint32(0, f.seq, true); view.setUint32(4, f.gap, true);
+    new Int16Array(buf, 8).set(f.data);
+    ws.send(buf); nextSend = f.seq + 1;
+  }
+  if (queue.length > 30) $("detail").textContent = "Đang gửi bù " + fmt(queue.length * FRAME_MS / 1000) + " âm thanh…";
+  else if (recording && !stopping) $("detail").textContent = "";
+}
+
+// ---------------------------------------------------------------- thu âm
+const WORKLET = `
+class Cap extends AudioWorkletProcessor {
+  constructor() { super(); this.ratio = sampleRate / 16000; this.t = 0; this.prev = 0; this.out = new Int16Array(${FRAME_SAMPLES}); this.n = 0; this.sq = 0; }
+  push(v) {
+    v = Math.max(-1, Math.min(1, v)); this.sq += v * v;
+    this.out[this.n++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    if (this.n === this.out.length) {
+      this.port.postMessage({ pcm: this.out.slice(), rms: Math.sqrt(this.sq / this.n) });
+      this.n = 0; this.sq = 0;
+    }
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    const N = ch.length;
+    while (this.t < N - 1) {                       // nội suy tuyến tính về 16 kHz
+      const i = Math.floor(this.t), f = this.t - i;
+      const s0 = i < 0 ? this.prev : ch[i], s1 = ch[i + 1];
+      this.push(s0 + (s1 - s0) * f);
+      this.t += this.ratio;
+    }
+    this.t -= N; this.prev = ch[N - 1];
+    return true;
+  }
+}
+registerProcessor("cap", Cap);`;
+
+async function startMic() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+  ctx = ctx || new AudioContext();
+  if (ctx.state === "suspended") await ctx.resume();
+  if (!node) {
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" })));
+    node = new AudioWorkletNode(ctx, "cap");
+    node.port.onmessage = ev => onFrame(ev.data.pcm, ev.data.rms);
+    node.connect(ctx.destination);   // Chrome chỉ chạy node có nối ra đầu ra; node không phát ra tiếng nào
+  }
+  source = ctx.createMediaStreamSource(stream);
+  source.connect(node);
+  stream.getAudioTracks()[0].addEventListener("ended", onMicStopped);
+  lastFrameAt = 0;
+}
+
+function onFrame(pcm, rms) {
+  if (!recording || stopping) return;
+  const now = performance.now();
+  if (lastFrameAt && now - lastFrameAt > 1500) pendingGapMs += Math.round(now - lastFrameAt - FRAME_MS);
+  lastFrameAt = now;
+  queue.push({ seq: seq++, gap: pendingGapMs, data: pcm }); pendingGapMs = 0;
+  if (queue.length > MAX_BUFFER_FRAMES) queue.shift();   // laptop sẽ thấy seq nhảy và ghi chú đoạn bị mất
+  $("level").style.width = Math.min(100, Math.round(rms * 400)) + "%";
+  pump();
+}
+
+function onMicStopped() {
+  if (!recording || stopping) return;
+  $("resumeBtn").classList.remove("hidden");
+  setStatus("Mic đã dừng", "bad", "Bấm Tiếp tục ghi. (Thường do khóa màn hình hoặc chuyển app.)");
+}
+
+async function resumeMic() {
+  try {
+    if (source) { try { source.disconnect(); } catch (e) {} }
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    const pausedAt = lastFrameAt;
+    await startMic();
+    if (pausedAt) { pendingGapMs += Math.round(performance.now() - pausedAt); }
+    $("resumeBtn").classList.add("hidden");
+    setStatus("Đang ghi ✓", "ok", "");
+    await keepAwake();
+  } catch (e) {
+    setStatus("Không bật lại được mic", "bad", String(e && e.message || e));
+  }
+}
+
+async function keepAwake() {
+  try { if ("wakeLock" in navigator && document.visibilityState === "visible") wakeLock = await navigator.wakeLock.request("screen"); }
+  catch (e) { /* trình duyệt không hỗ trợ — nhớ tự để màn hình luôn sáng */ }
+}
+
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !recording || stopping) return;
+  await keepAwake();
+  if (ctx && ctx.state === "suspended") { try { await ctx.resume(); } catch (e) {} }
+  const track = stream && stream.getAudioTracks()[0];
+  if (!track || track.readyState === "ended" || track.muted) {
+    await resumeMic();          // Chrome Android thường cho bật lại ngay; nếu không, nút Tiếp tục ghi sẽ hiện
+    if (!stream || stream.getAudioTracks()[0].readyState !== "live") onMicStopped();
+  }
+});
+
+// ---------------------------------------------------------------- nút bấm
+$("startBtn").onclick = async () => {
+  $("startBtn").disabled = true;
+  try {
+    await startMic();
+    recording = true;
+    await keepAwake();
+    $("startBtn").classList.add("hidden"); $("stopBtn").classList.remove("hidden");
+    setStatus("Đang ghi ✓", "ok", "");
+  } catch (e) {
+    $("startBtn").disabled = false;
+    setStatus("Không mở được mic", "bad", "Cho phép trình duyệt dùng micro rồi thử lại. (" + (e && e.message || e) + ")");
+  }
+};
+$("resumeBtn").onclick = resumeMic;
+$("stopBtn").onclick = () => {
+  if (!confirm("Kết thúc họp? Laptop sẽ lưu transcript và viết biên bản.")) return;
+  stopping = true; $("stopBtn").disabled = true;
+  if (source) { try { source.disconnect(); } catch (e) {} }
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  setStatus("Đang gửi nốt âm thanh…", "warn", "");
+  if (queue.length === 0) finishStop(); else pump();
+};
+function finishStop() {
+  if (stopSent) return;
+  if (!ws || ws.readyState !== 1 || !welcomed) { setTimeout(finishStop, 500); return; }
+  stopSent = true;
+  ws.send(JSON.stringify({ type: "stop" }));
+  setStatus("Đã kết thúc — laptop đang viết biên bản…", "ok", "Biên bản xong sẽ báo qua Telegram và hiện ở đây.");
+}
+function showEnded(text) {
+  ended = true; recording = false;
+  $("startBtn").classList.add("hidden"); $("stopBtn").classList.add("hidden"); $("resumeBtn").classList.add("hidden");
+  setStatus("Cuộc họp đã kết thúc", "ok", text);
+  if (wakeLock) { try { wakeLock.release(); } catch (e) {} }
+}
+
+setInterval(() => { if (ws && ws.readyState === 1 && welcomed) ws.send(JSON.stringify({ type: "ping" })); }, 5000);
+if (!window.isSecureContext) setStatus("Trang chưa chạy qua HTTPS", "bad", "Trình duyệt chỉ cho dùng mic qua HTTPS. Mở đúng địa chỉ https:// mà laptop in ra.");
+connect();
+</script>
+</body>
+</html>

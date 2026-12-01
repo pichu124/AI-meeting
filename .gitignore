@@ -1,5 +1,6 @@
 # --- Bí mật & cấu hình riêng từng máy ---
 .env
+.phone_token
 .env.*
 !.env.example
 

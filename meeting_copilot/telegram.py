@@ -12,10 +12,16 @@ class Notifier:
         self._chat_id = chat_id
         self._client = client or (httpx.Client(timeout=15) if self.enabled else None)
         self._log = log
+        self.mirror = None   # hàm nhận bản sao mỗi tin (vd hiện lên trang điện thoại)
 
     def send(self, text: str) -> bool:
         """In ra màn hình; nếu bật Telegram thì gửi kèm. Trả về True khi Telegram nhận."""
         self._log(f"\n>>> {text}\n")
+        if self.mirror:
+            try:
+                self.mirror(text)
+            except Exception:
+                pass
         if not self.enabled:
             return False
         try:

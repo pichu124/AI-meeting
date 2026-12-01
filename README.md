@@ -16,4 +16,10 @@ python -m meeting_copilot run --file ghi_am.m4a --no-telegram
 python -m meeting_copilot compare --file ghi_am.m4a --stt groq,gemini-3.5-transcribe,gemini-3.8-flash
 ```
 
+Chỉ mang điện thoại vào phòng họp (laptop ở nhà/văn phòng, kết nối qua Tailscale):
+
+```bash
+python -m meeting_copilot run --phone --profile deal_abc.md --notes
+```
+
 > Không đưa `.env`, hồ sơ deal, transcript hay file ghi âm lên Git — `.gitignore` đã chặn sẵn.

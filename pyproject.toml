@@ -24,6 +24,9 @@ meeting-copilot = "meeting_copilot.cli:main"
 [tool.setuptools.packages.find]
 include = ["meeting_copilot*"]
 
+[tool.setuptools.package-data]
+meeting_copilot = ["web/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

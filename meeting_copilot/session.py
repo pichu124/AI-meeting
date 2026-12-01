@@ -11,6 +11,7 @@ from .analyzer import Analyzer
 from .audio import AudioError, FileSource, MicSource
 from .claude_cli import ClaudeCLI, ClaudeError
 from .config import ConfigError, Settings
+from .keepawake import keep_awake
 from .profile import extract_terms, load_profile
 from .stt import SttSpec, make_transcriber
 from .stt.gemini import FREE_TIER_WARNING
@@ -64,8 +65,22 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
                 speed: float = 1.0, device=None, use_telegram: bool = True, make_summary: bool = True,
                 quiet: bool = False, base_dir: Path | None = None, claude: ClaudeCLI | None = None,
                 watch_keyboard: bool = True, show_notes: bool | None = None,
-                verify_public: bool | None = None) -> Path:
-    """Chạy một phiên họp tới khi gõ q + Enter / Ctrl+C / hết file. Trả về thư mục kết quả."""
+                verify_public: bool | None = None, phone=None) -> Path:
+    """Chạy một phiên họp tới khi gõ q + Enter / Ctrl+C / hết file. Trả về thư mục kết quả.
+
+    phone: một PhoneServer đã start() — âm thanh đến từ điện thoại thay cho mic/file.
+    """
+    with keep_awake():
+        return _run_meeting(settings, spec, profile_path=profile_path, file=file, speed=speed, device=device,
+                            use_telegram=use_telegram, make_summary=make_summary, quiet=quiet, base_dir=base_dir,
+                            claude=claude, watch_keyboard=watch_keyboard, show_notes=show_notes,
+                            verify_public=verify_public, phone=phone)
+
+
+def _run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: str | None, speed: float, device,
+                 use_telegram: bool, make_summary: bool, quiet: bool, base_dir: Path | None,
+                 claude: ClaudeCLI | None, watch_keyboard: bool, show_notes: bool | None,
+                 verify_public: bool | None, phone) -> Path:
     profile = load_profile(profile_path)
     terms = extract_terms(profile)
 
@@ -91,7 +106,16 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
         AlertLog(outdir / "canh_bao.log"), notifier,
         interval_sec=settings.analyze_every_sec, min_new_chars=settings.min_new_chars,
         note_path=(outdir / "nhan_xet.log") if show_notes else None,
+        on_note=(lambda note: phone.broadcast("note", note)) if phone else None,
     )
+    if phone:
+        notifier.mirror = lambda text: phone.broadcast("alert", text)
+        phone.on_warning = notifier.send
+
+        def on_gap(gap):
+            transcript.add_note(gap.label, gap.start_sec)
+            transcript.save()
+        phone.on_gap = on_gap
 
     print(f"Chép lời: {transcriber.label} ({len(terms)} thuật ngữ) | Phân tích: Claude ({settings.claude_model}) "
           f"mỗi {settings.analyze_every_sec}s{' + nhận xét' if show_notes else ''} | Kết quả: {outdir}/")
@@ -100,12 +124,14 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
         added = transcript.add_segment(seg)
         if added:
             transcript.save()
+            if phone:
+                phone.broadcast("line", added.strip())
             if not quiet:
                 print(added, end="" if seg.speaker is not None else "\n", flush=True)
 
     stop = threading.Event()
     audio_error: list[str] = []
-    source = FileSource(file, speed) if file else MicSource(device)
+    source = phone if phone else (FileSource(file, speed) if file else MicSource(device))
 
     def audio_loop():
         try:
@@ -142,6 +168,9 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
         interrupted = True
         print("\n(Ctrl+C — đang dừng và lưu transcript; bấm Ctrl+C lần nữa để bỏ qua biên bản.)")
     stop.set()
+    if phone:
+        phone.broadcast("status", "Laptop đang chép nốt phần cuối" + (" và viết biên bản…" if make_summary else "…"))
+    final_text = "Đã lưu transcript."
 
     try:
         audio_thread.join(5)
@@ -182,9 +211,12 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
                 path.write_text(md, encoding="utf-8")
                 print(f"✅ Biên bản: {path}")
                 notifier.send(f"✅ Họp xong. Biên bản đã lưu tại {path}")
+                final_text = f"Biên bản đã lưu trên laptop: {outdir.name}/bien_ban.md"
     except KeyboardInterrupt:
         print("\n(Bỏ qua biên bản theo yêu cầu. Transcript đã lưu.)")
     finally:
         if own_claude:
             claude.close()
+        if phone:
+            phone.close(final_text)
     return outdir
