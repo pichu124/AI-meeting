@@ -63,7 +63,8 @@ def _watch_keyboard(stop: threading.Event) -> None:
 def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: str | None = None,
                 speed: float = 1.0, device=None, use_telegram: bool = True, make_summary: bool = True,
                 quiet: bool = False, base_dir: Path | None = None, claude: ClaudeCLI | None = None,
-                watch_keyboard: bool = True, show_notes: bool | None = None) -> Path:
+                watch_keyboard: bool = True, show_notes: bool | None = None,
+                verify_public: bool | None = None) -> Path:
     """Chạy một phiên họp tới khi gõ q + Enter / Ctrl+C / hết file. Trả về thư mục kết quả."""
     profile = load_profile(profile_path)
     terms = extract_terms(profile)
@@ -81,6 +82,7 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
         print("(Chưa cấu hình Telegram — cảnh báo chỉ in ra màn hình.)")
 
     show_notes = settings.show_notes if show_notes is None else show_notes
+    verify_public = settings.verify_public if verify_public is None else verify_public
     outdir = make_outdir(base_dir)
     transcript = Transcript(outdir / "transcript.txt")
     analyzer = Analyzer(
@@ -171,7 +173,7 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
         if make_summary:
             print("\n📝 Đang tạo biên bản sau họp (Claude)...")
             try:
-                md = build_minutes(claude, profile, transcript.full_text())
+                md = build_minutes(claude, profile, transcript.full_text(), verify=verify_public)
             except ClaudeError as e:
                 md = None
                 print(f"❌ Không tạo được biên bản: {e}\n   Transcript vẫn còn nguyên trong {transcript.path}.")

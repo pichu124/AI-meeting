@@ -45,8 +45,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-telegram", action="store_true", help="không gửi Telegram, chỉ in ra màn hình")
     run.add_argument("--no-summary", action="store_true", help="không tạo biên bản sau họp")
     run.add_argument("--quiet", action="store_true", help="không in transcript trực tiếp ra màn hình")
+    run.add_argument("--verify", action="store_true",
+                     help="khi viết biên bản, cho Claude tra web kiểm chứng khẳng định công khai của đối tác (mục 6)")
     run.add_argument("--notes", action="store_true",
                      help="in nhận xét ngắn của Claude sau MỖI lượt soi (chỉ trên màn hình, không gửi Telegram)")
+
+    prep = sub.add_parser("prepare", help="trước họp: Claude tra web thông tin công khai về đối tác, ghi vào hồ sơ")
+    prep.add_argument("--company", required=True, help='tên đối tác, vd "Kalapa"')
+    prep.add_argument("--topic", default="",
+                      help="chủ đề cần chú ý (chỉ thông tin công khai, KHÔNG ghi số liệu/điều khoản deal)")
+    prep.add_argument("--profile", default=DEFAULT_PROFILE, help=f"hồ sơ deal để ghi vào (mặc định {DEFAULT_PROFILE})")
+    prep.add_argument("--yes", action="store_true", help="ghi luôn, không hỏi lại")
 
     cmp_ = sub.add_parser("compare", help="chạy một file qua nhiều khâu chép lời, xuất compare.md")
     cmp_.add_argument("--file", required=True, help="file ghi âm (cần ffmpeg)")
@@ -69,6 +78,13 @@ def main(argv: list[str] | None = None) -> int:
         from .stt import parse_stt_list, parse_stt_spec
 
         settings = load_settings()
+        if args.command == "prepare":
+            from .claude_cli import ClaudeCLI
+            from .research import run_prepare
+            with ClaudeCLI(model=settings.claude_model, binary=settings.claude_bin) as claude:
+                claude.resolve_binary()
+                run_prepare(claude, args.company, args.profile, topic=args.topic, assume_yes=args.yes)
+            return 0
         if args.command == "compare":
             from .compare import run_compare
             run_compare(settings, args.file, parse_stt_list(args.stt, settings), args.profile, args.out)
@@ -81,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
         spec = parse_stt_spec(args.stt or settings.stt_provider, settings)
         run_meeting(settings, spec, profile_path=args.profile, file=args.file, speed=args.speed,
                     device=device, use_telegram=not args.no_telegram, make_summary=not args.no_summary,
-                    quiet=args.quiet, show_notes=True if args.notes else None)
+                    quiet=args.quiet, show_notes=True if args.notes else None,
+                    verify_public=True if args.verify else None)
         return 0
     except (ConfigError, AudioError, ClaudeError, FileNotFoundError) as e:
         print(f"❌ {e}", file=sys.stderr)

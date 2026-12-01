@@ -42,6 +42,11 @@ def test_long_chunks_fit_provider_upload_limits():
     assert len(wav) * 4 / 3 < 20 * 1024 * 1024            # Gemini: inline base64, tối đa 20 MB/yêu cầu
 
 
+def test_verify_public_setting():
+    assert settings_from_env({}).verify_public is False
+    assert settings_from_env({"VERIFY_PUBLIC": "1"}).verify_public is True
+
+
 def test_show_notes_setting():
     assert settings_from_env({}).show_notes is False
     assert settings_from_env({"SHOW_NOTES": "1"}).show_notes is True
@@ -118,6 +123,11 @@ def test_cli_flags():
     assert (a.profile, a.file, a.speed, a.device, a.stt) == ("deal_abc.md", "x.m4a", 2.0, "3", "gemini-3.8-flash")
     assert a.no_telegram and a.no_summary and a.quiet and not a.list_devices and not a.notes
     assert p.parse_args(["run", "--notes"]).notes
+    assert p.parse_args(["run", "--verify"]).verify and not a.verify
+    pr = p.parse_args(["prepare", "--company", "Kalapa", "--topic", "BNPL"])
+    assert (pr.company, pr.topic, pr.profile, pr.yes) == ("Kalapa", "BNPL", "deal_profile.md", False)
+    with pytest.raises(SystemExit):
+        p.parse_args(["prepare"])                                   # bắt buộc --company
     assert p.parse_args(["run", "--list-devices"]).list_devices
     c = p.parse_args(["compare", "--file", "x.m4a", "--stt", "groq,gemini-3.5-transcribe,gemini-3.8-flash"])
     assert c.out == "compare.md" and c.profile == "deal_profile.md"
@@ -234,7 +244,7 @@ class FakeClaude:
     def resolve_binary(self):
         return "claude"
 
-    def ask(self, system_prompt, user_text, timeout=None):
+    def ask(self, system_prompt, user_text, timeout=None, tools=()):
         self.calls.append((system_prompt, user_text))
         if "IM LẶNG LÀ MẶC ĐỊNH" in system_prompt:
             return ClaudeResult('{"alerts":[{"type":"SAI_SO","severity":3,"message":"Họ nói LNST 90 tỷ ≠ hồ sơ 72 tỷ","quote":"90 tỷ"}]}', 1.0, 0.5)

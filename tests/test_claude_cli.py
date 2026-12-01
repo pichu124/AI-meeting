@@ -48,6 +48,8 @@ def test_command_flags(cli):
     assert cmd[cmd.index("--model") + 1] == "sonnet"
     assert cmd[cmd.index("--tools") + 1] == ""                 # tắt toàn bộ công cụ
     assert cmd[cmd.index("--setting-sources") + 1] == ""
+    assert cmd[cmd.index("--permission-prompts") + 1] == "none"
+    assert "--allowedTools" not in cmd                           # mặc định không bật công cụ nào
     for flag in ("--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"):
         assert flag in cmd
     assert "--bare" not in cmd                                  # --bare bắt buộc API key

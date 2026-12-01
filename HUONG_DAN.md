@@ -194,6 +194,26 @@ bị bỏ và chương trình in cảnh báo nêu rõ bỏ những thuật ngữ
 
 Các file `deal_*.md` (trừ file mẫu) đã nằm trong `.gitignore`, không bao giờ lên Git.
 
+### Tra cứu thông tin công khai về đối tác (lệnh `prepare`)
+
+Trước cuộc họp, cho Claude tra web về đối tác và ghi kết quả vào hồ sơ:
+
+```bash
+python -m meeting_copilot prepare --company "Tên đối tác" --profile deal_abc.md
+```
+
+- Claude tìm: mô hình kinh doanh, pháp nhân, lãnh đạo, các vòng gọi vốn, số liệu đã công bố, khách hàng, đối thủ, tin
+  12 tháng gần nhất, rủi ro pháp lý — **mỗi dữ kiện kèm link nguồn**, và ghi rõ những gì không tìm thấy hoặc các nguồn
+  mâu thuẫn nhau. Mất khoảng 30 giây – 3 phút.
+- Kết quả hiện lên màn hình; gõ `y` thì được ghi thành mục `## Thông tin công khai` trong hồ sơ (chạy lại thì thay
+  mục cũ, các mục khác giữ nguyên). Chưa có file hồ sơ thì chương trình tạo khung mới.
+- Cuối mục có dòng "Thuật ngữ gợi ý" (tên người, tổ chức...): chép những tên cần thiết sang `## Thuật ngữ`.
+- Trong lúc họp, Claude đối chiếu lời đối tác với mục này như mọi phần khác của hồ sơ — không tra web lúc họp, nên
+  vẫn nhanh và không gửi nội dung cuộc họp ra ngoài.
+- `--topic "..."` để gợi ý chủ đề cần chú ý (chỉ ghi thông tin công khai). Ở bước này **chỉ tên đối tác và chủ đề**
+  được gửi cho Claude; hồ sơ deal không được gửi, nên câu tìm kiếm không thể chứa số liệu của bên mình.
+- **Kiểm tra lại các nguồn trước khi dùng để phản bác** — trang tổng hợp (Crunchbase, Tracxn...) có thể thiếu hoặc cũ.
+
 ---
 
 ## 5. Chạy
@@ -222,6 +242,7 @@ Bấm Ctrl+C cũng lưu được transcript (bấm lần hai để bỏ qua biê
 | `--no-telegram` | Chỉ in cảnh báo ra màn hình |
 | `--no-summary` | Không tạo biên bản |
 | `--quiet` | Không in transcript trực tiếp ra màn hình |
+| `--verify` | Khi viết biên bản, cho Claude **tra web kiểm chứng** tối đa 5 khẳng định công khai quan trọng của đối tác (số liệu thị trường, gọi vốn, đối thủ, quy định...). Thêm mục 6 vào `bien_ban.md`: ✅ khớp / ❌ không khớp / ❓ không tìm thấy, kèm link. Biên bản lâu hơn vài phút. Đặt `VERIFY_PUBLIC=1` trong `.env` để luôn bật |
 | `--notes` | Sau **mỗi** lượt soi, in nhận xét ngắn của Claude lên màn hình (`💭 Claude: ...`), kể cả khi không có cảnh báo. Không gửi Telegram. Đặt `SHOW_NOTES=1` trong `.env` để luôn bật |
 
 ### Kết quả
@@ -306,6 +327,10 @@ Mỗi lượt soi trừ vào hạn mức gói Claude cá nhân: họp 60 phút l
   đã chặn sẵn; đừng dùng `git add -f` với các file này. **Repo hiện đang public** — càng phải giữ nguyên tắc này.
 - File tạm chứa hồ sơ deal (system prompt cho Claude) được tạo trong thư mục tạm của hệ điều hành và xóa khi chương
   trình kết thúc. Claude chạy không có công cụ nào, trong thư mục trống, và không lưu phiên hội thoại.
+- Ngoại lệ duy nhất: lệnh `prepare` và cờ `--verify` cho Claude dùng **công cụ tra web** (chỉ tìm kiếm và đọc trang,
+  không đọc/ghi file, không chạy lệnh). Với `--verify`, Claude có hồ sơ deal và transcript trong tay khi tìm kiếm;
+  Claude được dặn chỉ tìm theo tên tổ chức và chủ đề công khai, không đưa số liệu, điều khoản hay tên người vào câu
+  tìm kiếm — nhưng đây là chỉ dẫn, không phải rào chắn kỹ thuật. Với deal rất nhạy cảm, đừng bật `--verify`.
 - Không đưa file `.env` cho người khác. Lộ khóa thì thu hồi và tạo khóa mới.
 - Cảnh báo chỉ là **gợi ý**: máy có thể nghe nhầm số. Kiểm tra lại trước khi dùng để phản bác.
 

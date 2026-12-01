@@ -20,6 +20,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Công cụ duy nhất được phép bật: tra cứu web (chỉ đọc). Không bao giờ bật công cụ đọc/ghi file hay chạy lệnh.
+WEB_TOOLS = ("WebSearch", "WebFetch")
+
 # Biến môi trường khiến Claude Code tính tiền qua API thay vì gói đang dùng.
 _API_KEY_ENV = ("ANTHROPIC_API_KEY",)
 
@@ -41,7 +44,8 @@ class ClaudeResult:
         return None if self.api_seconds is None else max(0.0, self.seconds - self.api_seconds)
 
     def timing(self) -> str:
-        if self.api_seconds is None:
+        # Khi Claude tra web, các lượt gọi chạy song song nên thời gian model có thể lớn hơn tổng thời gian chờ.
+        if self.api_seconds is None or self.api_seconds > self.seconds:
             return f"{self.seconds:.1f}s"
         return f"{self.seconds:.1f}s (model {self.api_seconds:.1f}s + khởi động {self.overhead_seconds:.1f}s)"
 
@@ -88,19 +92,32 @@ class ClaudeCLI:
             )
         return path
 
-    def build_cmd(self, system_prompt_file: str | os.PathLike, binary: str | None = None) -> list[str]:
-        return [
+    def build_cmd(self, system_prompt_file: str | os.PathLike, binary: str | None = None,
+                  tools: tuple[str, ...] = ()) -> list[str]:
+        bad = set(tools) - set(WEB_TOOLS)
+        if bad:
+            raise ValueError(f"Chỉ được bật công cụ tra web, không được bật: {sorted(bad)}")
+        tool_list = ",".join(tools)
+        cmd = [
             binary or self.binary,
             "-p",
             "--output-format", "json",
             "--model", self.model,
             "--system-prompt-file", str(system_prompt_file),
-            "--tools", "",                    # không công cụ nào: không đọc/ghi file, không chạy lệnh
+            # Mặc định không công cụ nào (không đọc/ghi file, không chạy lệnh). Khi cần tra cứu công khai
+            # thì chỉ bật WebSearch/WebFetch; mọi thứ khác bị từ chối tự động (--permission-prompts none).
+            "--tools", tool_list,
+        ]
+        if tools:
+            cmd += ["--allowedTools", tool_list]
+        cmd += [
+            "--permission-prompts", "none",
             "--strict-mcp-config",            # không nạp MCP server nào
             "--setting-sources", "",          # bỏ qua cấu hình user/project/local (hook, quyền...)
             "--disable-slash-commands",
             "--no-session-persistence",       # không lưu hội thoại (dữ liệu deal) xuống đĩa
         ]
+        return cmd
 
     def _system_file(self, system_prompt: str) -> Path:
         path = self._prompt_files.get(system_prompt)
@@ -111,10 +128,14 @@ class ClaudeCLI:
             self._prompt_files[system_prompt] = path
         return path
 
-    def ask(self, system_prompt: str, user_text: str, timeout: float | None = None) -> ClaudeResult:
-        """Gọi Claude một lượt: system prompt + nội dung (qua stdin) → văn bản trả lời."""
+    def ask(self, system_prompt: str, user_text: str, timeout: float | None = None,
+            tools: tuple[str, ...] = ()) -> ClaudeResult:
+        """Gọi Claude một lượt: system prompt + nội dung (qua stdin) → văn bản trả lời.
+
+        `tools` để trống = không công cụ nào. Chỉ chấp nhận WEB_TOOLS (tra cứu thông tin công khai).
+        """
         workdir, _ = self._dirs()
-        cmd = self.build_cmd(self._system_file(system_prompt), binary=self.resolve_binary())
+        cmd = self.build_cmd(self._system_file(system_prompt), binary=self.resolve_binary(), tools=tools)
         env = {k: v for k, v in os.environ.items() if k not in _API_KEY_ENV}
         t0 = time.monotonic()
         try:

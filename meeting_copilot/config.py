@@ -36,6 +36,7 @@ class Settings:
     chunk_overlap_sec: float = 1.5
     silence_rms: int = 50
     show_notes: bool = False
+    verify_public: bool = False
 
 
 def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> int:
@@ -113,6 +114,7 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
         chunk_overlap_sec=overlap,
         silence_rms=_int(env, "SILENCE_RMS", 50, 0, 10000),
         show_notes=_bool(env, "SHOW_NOTES", False),
+        verify_public=_bool(env, "VERIFY_PUBLIC", False),
     )
 
 
