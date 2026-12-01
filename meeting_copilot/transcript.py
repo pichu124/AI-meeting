@@ -1,0 +1,165 @@
+"""Transcript tích lũy: ghép các đoạn chép lời, bỏ phần trùng do chồng lấn."""
+from __future__ import annotations
+
+import re
+import threading
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+
+_LABEL = re.compile(r"^\s*(\[[^\]\n]{1,30}\])\s*")
+_NOT_WORD = re.compile(r"[^\w]+", re.UNICODE)
+_SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
+
+
+def _norm(word: str) -> str:
+    return _NOT_WORD.sub("", unicodedata.normalize("NFC", word).casefold())
+
+
+def fmt_time(seconds: float | None) -> str:
+    if seconds is None:
+        return "--:--"
+    seconds = max(0, int(seconds))
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+def merge_overlap(prev: str, new: str, max_words: int = 14, max_skip: int = 2) -> str:
+    """Bỏ phần đầu của `new` nếu nó lặp lại phần cuối của `prev`.
+
+    Hai đoạn âm thanh liền nhau chồng lấn 1–2 giây nên vài chữ cuối đoạn trước
+    thường xuất hiện lại ở đầu đoạn sau. So khớp theo chữ (bỏ dấu câu, hoa/thường),
+    cho phép lệch tối đa `max_skip` chữ ở mỗi phía vì máy chép lời hay cắt cụt
+    chữ ở ranh giới. Nhãn người nói ở đầu `new` (vd `[Người A]`) được giữ lại.
+    """
+    if not new or not new.strip():
+        return ""
+    if not prev or not prev.strip():
+        return new.strip()
+
+    label = ""
+    body = new.strip()
+    m = _LABEL.match(body)
+    if m:
+        label, body = m.group(1) + " ", body[m.end():]
+
+    prev_norm = [n for n in (_norm(w) for w in prev.split()) if n]
+    prev_norm = prev_norm[-(max_words + max_skip):]
+    tokens = body.split()
+    # (vị trí trong tokens, dạng chuẩn hóa) — bỏ qua token chỉ có dấu câu
+    new_norm = [(i, n) for i, n in ((i, _norm(w)) for i, w in enumerate(tokens)) if n]
+    new_norm = new_norm[: max_words + max_skip]
+    if not prev_norm or not new_norm:
+        return (label + body).strip()
+
+    best: tuple[int, int, int] | None = None  # (k, -(i+j), cắt tới token nào)
+    for k in range(min(max_words, len(prev_norm), len(new_norm)), 0, -1):
+        for i in range(0, max_skip + 1):  # bỏ i chữ cuối của prev
+            if k + i > len(prev_norm):
+                break
+            tail = prev_norm[len(prev_norm) - i - k: len(prev_norm) - i]
+            for j in range(0, max_skip + 1):  # bỏ j chữ đầu của new
+                if j + k > len(new_norm):
+                    break
+                if k == 1 and (i or j):
+                    continue  # trùng 1 chữ chỉ tin khi khớp sát ranh giới
+                if tail == [n for _, n in new_norm[j: j + k]]:
+                    cand = (k, -(i + j), new_norm[j + k - 1][0] + 1)
+                    if best is None or cand[:2] > best[:2]:
+                        best = cand
+        if best is not None:
+            break
+    if best is None:
+        return (label + body).strip()
+    rest = " ".join(tokens[best[2]:]).strip()
+    rest = rest.lstrip(",.;:!?…- ").strip() if rest else rest
+    if not rest:
+        return ""
+    return (label + rest).strip()
+
+
+def last_sentences(text: str, n: int = 2, max_chars: int = 400) -> str:
+    """1–2 câu cuối của đoạn trước, dùng làm ngữ cảnh cho đoạn sau."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    parts = [p.strip() for p in _SENTENCE_END.split(text) if p and p.strip()]
+    out = " ".join(parts[-n:]) if parts else text
+    return out[-max_chars:].strip()
+
+
+@dataclass
+class _Entry:
+    start_sec: float | None
+    speaker: str | None
+    text: str
+
+
+class Transcript:
+    """Gom lời chép thành transcript; an toàn khi nhiều luồng cùng ghi/đọc."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path else None
+        self._entries: list[_Entry] = []
+        self._lock = threading.RLock()
+
+    # ---- ghi ----
+    def add_chunk(self, text: str, start_sec: float | None = None) -> str:
+        """Thêm kết quả chép của một đoạn âm thanh (Groq/Gemini). Trả về phần mới thực sự."""
+        with self._lock:
+            prev = self._entries[-1].text if self._entries else ""
+            fresh = merge_overlap(prev, text or "")
+            if not fresh:
+                return ""
+            self._entries.append(_Entry(start_sec, None, fresh))
+            return self._render(self._entries[-1])
+
+    def add_turn(self, text: str, speaker: str | None, start_sec: float | None = None) -> str:
+        """Thêm lời chép dạng luồng (Soniox): nối vào lượt nói hiện tại nếu cùng người nói."""
+        if not text:
+            return ""
+        with self._lock:
+            if self._entries and speaker is not None and self._entries[-1].speaker == speaker:
+                self._entries[-1].text += text
+                return text
+            self._entries.append(_Entry(start_sec, speaker, text.lstrip()))
+            return "\n" + self._render(self._entries[-1])
+
+    def add_segment(self, seg) -> str:
+        """Nhận `Segment` từ bất kỳ khâu chép lời nào."""
+        if getattr(seg, "speaker", None) is not None:
+            return self.add_turn(seg.text, seg.speaker, seg.start_sec)
+        return self.add_chunk(seg.text, seg.start_sec)
+
+    # ---- đọc ----
+    @staticmethod
+    def _render(e: _Entry) -> str:
+        who = f"[Người {e.speaker}] " if e.speaker is not None else ""
+        return f"[{fmt_time(e.start_sec)}] {who}{e.text.strip()}"
+
+    def full_text(self) -> str:
+        with self._lock:
+            return "\n".join(self._render(e) for e in self._entries if e.text.strip())
+
+    def tail_text(self) -> str:
+        with self._lock:
+            return self._entries[-1].text if self._entries else ""
+
+    def __len__(self) -> int:
+        return len(self.full_text())
+
+    def save(self) -> None:
+        if not self.path:
+            return
+        text = self.full_text()
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        try:
+            tmp.write_text(text + ("\n" if text else ""), encoding="utf-8")
+            tmp.replace(self.path)
+        except OSError:
+            # Windows đôi khi khóa file (antivirus, đang mở xem) — ghi thẳng, lần sau ghi lại.
+            try:
+                self.path.write_text(text + ("\n" if text else ""), encoding="utf-8")
+            except OSError:
+                pass

@@ -1,0 +1,93 @@
+"""Dòng lệnh Meeting Copilot.
+
+  python -m meeting_copilot run                         # họp thật, thu từ mic
+  python -m meeting_copilot run --file thu_am.m4a       # chạy thử bằng file ghi âm (cần ffmpeg)
+  python -m meeting_copilot compare --file thu_am.m4a --stt groq,gemini-3.5-transcribe,gemini-3.8-flash
+
+Kết thúc họp: gõ q rồi Enter (Ctrl+C cũng lưu được transcript).
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .audio import AudioError
+from .claude_cli import ClaudeError
+from .config import ConfigError, load_settings
+
+DEFAULT_PROFILE = "deal_profile.md"
+
+
+def _utf8_console() -> None:
+    # Windows: console mặc định không in được tiếng Việt / emoji.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="meeting_copilot",
+        description="Meeting Copilot — trợ lý AI cho họp trực tiếp. Chép lời: Groq/Gemini/Soniox. Phân tích: chỉ Claude.",
+    )
+    sub = p.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="chạy một phiên họp (mic, hoặc --file để chạy thử)")
+    run.add_argument("--profile", default=DEFAULT_PROFILE, help=f"file hồ sơ deal (mặc định {DEFAULT_PROFILE})")
+    run.add_argument("--file", help="chạy thử bằng file ghi âm thay cho mic (cần ffmpeg)")
+    run.add_argument("--speed", type=float, default=1.0, help="tốc độ phát file khi chạy thử (vd 2)")
+    run.add_argument("--device", default=None, help="tên hoặc số thứ tự mic (xem --list-devices)")
+    run.add_argument("--list-devices", action="store_true", help="liệt kê mic rồi thoát")
+    run.add_argument("--stt", default=None,
+                     help="ghi đè khâu chép lời: groq | gemini | soniox | gemini-3.5-transcribe | gemini-3.8-flash ...")
+    run.add_argument("--no-telegram", action="store_true", help="không gửi Telegram, chỉ in ra màn hình")
+    run.add_argument("--no-summary", action="store_true", help="không tạo biên bản sau họp")
+    run.add_argument("--quiet", action="store_true", help="không in transcript trực tiếp ra màn hình")
+
+    cmp_ = sub.add_parser("compare", help="chạy một file qua nhiều khâu chép lời, xuất compare.md")
+    cmp_.add_argument("--file", required=True, help="file ghi âm (cần ffmpeg)")
+    cmp_.add_argument("--stt", required=True,
+                      help="danh sách cách nhau bởi dấu phẩy, vd: groq,gemini-3.5-transcribe,gemini-3.8-flash[,soniox]")
+    cmp_.add_argument("--profile", default=DEFAULT_PROFILE, help="hồ sơ deal để lấy mục '## Thuật ngữ'")
+    cmp_.add_argument("--out", default="compare.md", help="file kết quả (mặc định compare.md)")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    _utf8_console()
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == "run" and args.list_devices:
+            from .audio import list_devices
+            print(list_devices())
+            return 0
+
+        from .stt import parse_stt_list, parse_stt_spec
+
+        settings = load_settings()
+        if args.command == "compare":
+            from .compare import run_compare
+            run_compare(settings, args.file, parse_stt_list(args.stt, settings), args.profile, args.out)
+            return 0
+
+        from .session import run_meeting
+        if args.speed <= 0:
+            raise ConfigError("--speed phải lớn hơn 0.")
+        device = int(args.device) if args.device is not None and str(args.device).isdigit() else args.device
+        spec = parse_stt_spec(args.stt or settings.stt_provider, settings)
+        run_meeting(settings, spec, profile_path=args.profile, file=args.file, speed=args.speed,
+                    device=device, use_telegram=not args.no_telegram, make_summary=not args.no_summary,
+                    quiet=args.quiet)
+        return 0
+    except (ConfigError, AudioError, ClaudeError, FileNotFoundError) as e:
+        print(f"❌ {e}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\n(Đã dừng.)", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

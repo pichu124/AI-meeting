@@ -1,0 +1,44 @@
+# --- Bí mật & cấu hình riêng từng máy ---
+.env
+.env.*
+!.env.example
+
+# --- Dữ liệu deal: KHÔNG BAO GIỜ đưa lên Git ---
+hop_*/
+compare*.md
+deal_profile*.md
+deal_*.md
+!deal_profile.example.md
+
+# --- Mọi file âm thanh / ghi âm ---
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.aac
+*.flac
+*.ogg
+*.opus
+*.wma
+*.webm
+*.amr
+*.3gp
+*.aiff
+*.pcm
+*.raw
+
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# --- Khác ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
