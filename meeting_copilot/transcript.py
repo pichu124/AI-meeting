@@ -7,7 +7,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-_LABEL = re.compile(r"^\s*(\[[^\]\n]{1,30}\])\s*")
+_ANY_LABEL = re.compile(r"\[Người [^\]\n]{1,20}\]")
+_ANY_LABEL_SPLIT = re.compile(r"(\[Người [^\]\n]{1,20}\])")
 _NOT_WORD = re.compile(r"[^\w]+", re.UNICODE)
 _SENTENCE_END = re.compile(r"(?<=[.!?…])\s+|\n+")
 
@@ -31,52 +32,75 @@ def merge_overlap(prev: str, new: str, max_words: int = 14, max_skip: int = 2) -
     Hai đoạn âm thanh liền nhau chồng lấn 1–2 giây nên vài chữ cuối đoạn trước
     thường xuất hiện lại ở đầu đoạn sau. So khớp theo chữ (bỏ dấu câu, hoa/thường),
     cho phép lệch tối đa `max_skip` chữ ở mỗi phía vì máy chép lời hay cắt cụt
-    chữ ở ranh giới. Nhãn người nói ở đầu `new` (vd `[Người A]`) được giữ lại.
+    chữ ở ranh giới. Nhãn người nói (vd `[Người A]`) không tham gia so khớp và
+    được giữ lại: phần còn lại mang nhãn gần nhất đứng trước nó.
     """
     if not new or not new.strip():
         return ""
     if not prev or not prev.strip():
         return new.strip()
 
-    label = ""
-    body = new.strip()
-    m = _LABEL.match(body)
-    if m:
-        label, body = m.group(1) + " ", body[m.end():]
-
-    prev_norm = [n for n in (_norm(w) for w in prev.split()) if n]
+    prev_norm = [n for n in (_norm(w) for w in _ANY_LABEL.sub(" ", prev).split()) if n]
     prev_norm = prev_norm[-(max_words + max_skip):]
-    tokens = body.split()
-    # (vị trí trong tokens, dạng chuẩn hóa) — bỏ qua token chỉ có dấu câu
-    new_norm = [(i, n) for i, n in ((i, _norm(w)) for i, w in enumerate(tokens)) if n]
-    new_norm = new_norm[: max_words + max_skip]
-    if not prev_norm or not new_norm:
-        return (label + body).strip()
+
+    # Tách `new` thành token; nhãn người nói là token riêng, không có dạng chuẩn hóa.
+    tokens: list[tuple[str, bool]] = []  # (chữ, là_nhãn)
+    for part in _ANY_LABEL_SPLIT.split(new.strip()):
+        if not part:
+            continue
+        if _ANY_LABEL.fullmatch(part):
+            tokens.append((part, True))
+        else:
+            tokens.extend((w, False) for w in part.split())
+    words = [(i, _norm(w)) for i, (w, is_label) in enumerate(tokens) if not is_label]
+    words = [(i, n) for i, n in words if n][: max_words + max_skip]
+    if not prev_norm or not words:
+        return _join(tokens)
 
     best: tuple[int, int, int] | None = None  # (k, -(i+j), cắt tới token nào)
-    for k in range(min(max_words, len(prev_norm), len(new_norm)), 0, -1):
+    for k in range(min(max_words, len(prev_norm), len(words)), 0, -1):
         for i in range(0, max_skip + 1):  # bỏ i chữ cuối của prev
             if k + i > len(prev_norm):
                 break
             tail = prev_norm[len(prev_norm) - i - k: len(prev_norm) - i]
             for j in range(0, max_skip + 1):  # bỏ j chữ đầu của new
-                if j + k > len(new_norm):
+                if j + k > len(words):
                     break
                 if k == 1 and (i or j):
                     continue  # trùng 1 chữ chỉ tin khi khớp sát ranh giới
-                if tail == [n for _, n in new_norm[j: j + k]]:
-                    cand = (k, -(i + j), new_norm[j + k - 1][0] + 1)
+                if tail == [n for _, n in words[j: j + k]]:
+                    cand = (k, -(i + j), words[j + k - 1][0] + 1)
                     if best is None or cand[:2] > best[:2]:
                         best = cand
         if best is not None:
             break
     if best is None:
-        return (label + body).strip()
-    rest = " ".join(tokens[best[2]:]).strip()
-    rest = rest.lstrip(",.;:!?…- ").strip() if rest else rest
-    if not rest:
+        return _join(tokens)
+    cut = best[2]
+    rest = tokens[cut:]
+    while rest and not rest[0][1] and not _norm(rest[0][0]):
+        rest = rest[1:]  # dấu câu mồ côi sau chỗ cắt
+    if not any(not is_label for _, is_label in rest):
         return ""
-    return (label + rest).strip()
+    if not rest[0][1]:
+        # Phần còn lại thuộc lượt nói của nhãn gần nhất nằm trong phần bị cắt.
+        labels = [w for w, is_label in tokens[:cut] if is_label]
+        if labels:
+            rest = [(labels[-1], True)] + rest
+    return _join(rest)
+
+
+def _join(tokens: list[tuple[str, bool]]) -> str:
+    """Ghép token lại; mỗi nhãn người nói (trừ nhãn đầu) bắt đầu một dòng mới."""
+    out = ""
+    for word, is_label in tokens:
+        if not out:
+            out = word
+        elif is_label:
+            out += "\n" + word
+        else:
+            out += " " + word
+    return out.strip()
 
 
 def last_sentences(text: str, n: int = 2, max_chars: int = 400) -> str:

@@ -123,11 +123,17 @@ def run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: s
         print("(Gõ q rồi Enter để kết thúc họp và tạo biên bản.)")
 
     interrupted = False
+    stt_failed = False
     try:
         while not stop.wait(0.2):
-            if transcriber.error:
-                print("\n❌ Khâu chép lời dừng vì lỗi không thể thử lại (xem thông báo ở trên).")
-                break
+            if transcriber.error and not stt_failed:
+                stt_failed = True
+                if transcriber.streaming:
+                    print("\n❌ Khâu chép lời dừng vì lỗi không thể thử lại (xem thông báo ở trên).")
+                    break
+                # Chép lời theo đoạn: vẫn thu âm tiếp, các đoạn sẽ được lưu lại để chép sau.
+                notifier.send("❌ Chép lời đã dừng (xem màn hình laptop). Vẫn đang thu âm để chép sau; "
+                              "từ giờ KHÔNG có cảnh báo mới.")
     except KeyboardInterrupt:
         interrupted = True
         print("\n(Ctrl+C — đang dừng và lưu transcript; bấm Ctrl+C lần nữa để bỏ qua biên bản.)")

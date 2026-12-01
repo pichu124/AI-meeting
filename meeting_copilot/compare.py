@@ -59,6 +59,8 @@ def transcribe_all(transcriber, pcm: bytes, chunk_sec: float, timeout: float) ->
             res.retries += max(0, st.attempts - 1)
             if st.status == "silent":
                 res.silent_chunks += 1
+        if res.failed_chunks and not res.error and transcriber.last_error:
+            res.note = f"chưa chép được {res.failed_chunks} đoạn — lỗi gần nhất: {transcriber.last_error}"
     else:
         # Dịch vụ dạng luồng (Soniox): xếp lời chép vào cùng các ô thời gian để so cạnh nhau.
         turns: dict[int, list[list]] = {}  # ô thời gian → [[người nói, lời], ...]

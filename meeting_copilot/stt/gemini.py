@@ -21,6 +21,7 @@ from .base import AudioChunk, ChunkedTranscriber, FatalError, RateLimitError, Tr
 
 MAX_CUSTOM_VOCABULARY = 1000
 LANGUAGE_CODES = ["vi-VN", "en-US"]
+REQUEST_TIMEOUT_MS = 60_000
 
 FREE_TIER_WARNING = """\
 ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -37,9 +38,17 @@ def is_transcribe_model(model: str) -> bool:
     return "transcribe" in model.lower()
 
 
+_DURATION = re.compile(r"retry(?:[ _]in|Delay)?\W{0,6}((?:\d+(?:\.\d+)?\s*[hms]\s*)+)", re.I)
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*([hms])", re.I)
+
+
 def _retry_delay(message: str) -> float | None:
-    m = re.search(r"retry(?:[ _]in|Delay)?\D{0,12}(\d+(?:\.\d+)?)\s*s", message or "", re.I)
-    return float(m.group(1)) if m else None
+    """Đọc thời gian chờ Google gợi ý, vd "Please retry in 21.5s" hoặc "retry in 3h6m25s"."""
+    m = _DURATION.search(message or "")
+    if not m:
+        return None
+    unit = {"h": 3600.0, "m": 60.0, "s": 1.0}
+    return sum(float(n) * unit[u.lower()] for n, u in _DURATION_PART.findall(m.group(1)))
 
 
 class GeminiTranscriber(ChunkedTranscriber):
@@ -62,7 +71,10 @@ class GeminiTranscriber(ChunkedTranscriber):
                 raise FatalError("Thiếu GEMINI_API_KEY trong .env (lấy tại aistudio.google.com → Get API key).")
             from google import genai  # import muộn: không dùng Gemini thì không cần SDK
 
-            client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+            # Tắt cơ chế tự thử lại của SDK (mặc định có thể treo vài phút khi model quá tải):
+            # việc thử lại do lớp nền đảm nhiệm, có in thông báo và ngắt được khi kết thúc họp.
+            client = genai.Client(api_key=api_key, http_options={
+                "api_version": "v1beta", "timeout": REQUEST_TIMEOUT_MS, "retry_options": {"attempts": 1}})
         self._client = client
         self._system = GEMINI_FLASH_SYSTEM.format(
             terms=", ".join(self.terms) if self.terms else "(không có danh sách)"
@@ -101,6 +113,9 @@ class GeminiTranscriber(ChunkedTranscriber):
             resp = self._client.interactions.create(**request)
         except Exception as e:
             raise self._map_error(e) from e
+        status = getattr(resp, "status", None)
+        if isinstance(status, str) and status not in ("completed", "COMPLETED"):
+            raise TransientError(f"phản hồi chưa hoàn tất ({status})")
         text = getattr(resp, "output_text", None) or ""
         return self._clean(text)
 
@@ -114,7 +129,8 @@ class GeminiTranscriber(ChunkedTranscriber):
         if status == 429:
             return RateLimitError(msg, retry_after=_retry_delay(msg))
         if status in (408, 409) or status >= 500:
-            return TransientError(f"HTTP {status}")
+            overloaded = "high demand" in msg.lower() or "overloaded" in msg.lower()
+            return TransientError(f"HTTP {status}" + (" — model đang quá tải phía Google" if overloaded else ""))
         return FatalError(f"Gemini từ chối yêu cầu — HTTP {status}: {msg}")
 
     @staticmethod
@@ -122,6 +138,7 @@ class GeminiTranscriber(ChunkedTranscriber):
         text = text.strip()
         # Flash đôi khi bọc kết quả trong ``` hoặc trả về ghi chú "không có lời nói".
         text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text).strip()
+        text = re.sub(r"\n\s*\n+", "\n", text)  # Flash hay chèn dòng trống giữa các lượt nói
         if text.strip("\"'«»“” ").lower() in ("", "(im lặng)", "[im lặng]", "(không có lời nói)", "[không có lời nói]"):
             return ""
         return text

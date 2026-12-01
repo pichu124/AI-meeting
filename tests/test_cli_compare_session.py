@@ -149,6 +149,18 @@ def test_transcribe_all_collects_chunks_and_merged_transcript():
     assert r.transcript == "[00:00] doanh thu 980 tỷ đồng\n[00:01] tăng 12%"        # bản ghép đã bỏ phần trùng
 
 
+def test_transcribe_all_reports_why_chunks_failed():
+    from meeting_copilot.stt import TransientError
+
+    class Overloaded(FakeTranscriber):
+        def transcribe_chunk(self, chunk, prev_text):
+            raise TransientError("HTTP 503 — model đang quá tải phía Google")
+
+    r = transcribe_all(Overloaded(chunk_sec=2, overlap_sec=0, wait=None, max_backoff=0.2), tone(4), 2, timeout=0.4)
+    assert r.failed_chunks == 2 and r.transcript == ""
+    assert "quá tải" in r.note and "2 đoạn" in r.note
+
+
 def test_render_markdown_side_by_side_with_timing():
     a = CompareResult("groq:whisper-large-v3", seconds=6.0, transcript="[00:00] a một\n[00:30] a hai",
                       chunk_texts={0: "a một", 1: "a | hai"}, chunk_seconds={0: 2.0, 1: 4.0}, retries=1)
@@ -259,6 +271,27 @@ def test_run_file_keeps_audio_when_offline_and_still_saves_transcript(tmp_path, 
     kept = sorted(p.name for p in (outdir / "am_thanh_chua_chep").iterdir())
     assert kept == ["doan_0001_00002s.wav"]                                                   # giữ đoạn chưa chép
     assert not (outdir / "bien_ban.md").exists()
+
+
+@needs_ffmpeg
+def test_run_keeps_recording_after_quota_is_exhausted(tmp_path, monkeypatch, capsys):
+    from meeting_copilot.stt import RateLimitError
+
+    wav = write_wav(tmp_path / "thu.wav", 6)
+    profile = tmp_path / "deal_profile.md"
+    profile.write_text("## Thuật ngữ\n- ABC\n", encoding="utf-8")
+    script = ["đoạn đầu chép được", RateLimitError("limit: 20 requests per day", retry_after=11185)]
+    monkeypatch.setattr(session_mod, "make_transcriber",
+                        lambda spec, settings, terms, **kw: FakeTranscriber(script=script, chunk_sec=2, overlap_sec=0,
+                                                                            log=print))
+    outdir = run_meeting(Settings(chunk_sec=2, gemini_tier="paid"), SttSpec("gemini", "gemini-3.8-flash"),
+                         profile_path=str(profile), file=str(wav), speed=4, use_telegram=False, make_summary=False, quiet=True,
+                         base_dir=tmp_path, claude=FakeClaude(), watch_keyboard=False)
+    assert "đoạn đầu chép được" in (outdir / "transcript.txt").read_text(encoding="utf-8")
+    kept = sorted(p.name for p in (outdir / "am_thanh_chua_chep").iterdir())
+    assert kept == ["doan_0001_00002s.wav", "doan_0002_00004s.wav"]     # thu tiếp tới hết, không bỏ đoạn nào
+    shown = capsys.readouterr().out
+    assert "hết hạn mức" in shown and "Vẫn đang thu âm" in shown
 
 
 def test_make_outdir_never_overwrites(tmp_path):

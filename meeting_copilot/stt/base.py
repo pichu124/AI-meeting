@@ -75,6 +75,16 @@ class FatalError(STTError):
 
 OnSegment = Callable[[Segment], None]
 
+# 429 mà phải chờ lâu hơn mức này thì coi như hết hạn mức (không chờ trong lúc họp).
+MAX_RATE_LIMIT_WAIT_SEC = 300.0
+
+
+def _fmt_wait(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds >= 3600:
+        return f"{seconds // 3600} giờ {seconds % 3600 // 60} phút"
+    return f"{max(1, seconds // 60)} phút"
+
 
 class Transcriber(ABC):
     name: str = "?"
@@ -137,6 +147,7 @@ class ChunkedTranscriber(Transcriber):
         self._fatal: str | None = None
         self._unfinished: list[AudioChunk] = []
         self._silent_streak = 0
+        self.last_error: str | None = None  # lỗi tạm thời gần nhất (429 / mất mạng / quá tải)
         self.stats: list[ChunkStat] = []
 
     # ---- lớp con cài đặt ----
@@ -220,10 +231,18 @@ class ChunkedTranscriber(Transcriber):
                 text = self.transcribe_chunk(chunk, self._last_text) or ""
                 break
             except RateLimitError as e:
+                self.last_error = f"429 — chạm hạn mức ({e})"
+                if e.retry_after and e.retry_after > MAX_RATE_LIMIT_WAIT_SEC:
+                    # Hết hạn mức ngày/giờ: chờ trong cuộc họp là vô ích → dừng gọi, giữ âm thanh để chép sau.
+                    self._fatal = (f"hết hạn mức của {self.label}: phải chờ khoảng {_fmt_wait(e.retry_after)}. "
+                                   f"Đổi khâu chép lời (--stt) hoặc nâng gói. Chi tiết: {e}")
+                    self._log(f"❌ {self.name}: {self._fatal}")
+                    self._fail(chunk, stat)
+                    return
                 delay = e.retry_after if e.retry_after and e.retry_after > 0 else backoff
-                delay = min(delay, 120.0)
                 self._log(f"({self.name}: chạm hạn mức 429 — chờ {delay:.0f}s rồi thử lại đoạn {chunk.label})")
             except TransientError as e:
+                self.last_error = str(e)
                 delay = backoff
                 if not warned:
                     self._log(f"({self.name}: lỗi kết nối [{e}] — giữ đoạn {chunk.label} và tự thử lại)")

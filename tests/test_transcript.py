@@ -99,3 +99,20 @@ def test_fmt_time():
     assert fmt_time(75.9) == "01:15"
     assert fmt_time(3723) == "1:02:03"
     assert fmt_time(None) == "--:--"
+
+
+def test_merge_ignores_speaker_labels_when_matching():
+    # Đoạn trước kết thúc giữa lượt nói của Người A; đoạn sau chép lại phần chồng lấn kèm nhãn.
+    prev = "[Người B] đề xuất giá tương đương 15 lần P/E năm 2026.\n[Người A] Tôi ghi"
+    new = "[Người B] năm 2026.\n[Người A] Tôi ghi nhận. Vậy kế hoạch tăng trưởng là bao nhiêu?\n[Người B] Dạ, 12%."
+    assert merge_overlap(prev, new) == "[Người A] nhận. Vậy kế hoạch tăng trưởng là bao nhiêu?\n[Người B] Dạ, 12%."
+
+
+def test_merge_does_not_treat_other_brackets_as_labels():
+    prev = "con số này là [không rõ] tỷ đồng"
+    new = "[không rõ] tỷ đồng theo báo cáo kiểm toán"
+    assert merge_overlap(prev, new) == "theo báo cáo kiểm toán"
+
+
+def test_merge_label_only_remainder_is_empty():
+    assert merge_overlap("[Người A] xin cảm ơn anh chị", "[Người A] cảm ơn anh chị.\n[Người B]") == ""

@@ -182,6 +182,19 @@ def test_gemini_flash_uses_prompt_with_terms_labels_and_previous_context():
     assert "transcription_config" not in req["generation_config"]
 
 
+def test_gemini_flash_collapses_blank_lines_between_turns():
+    client = FakeGenai("[Người A] Chào anh.\n\n[Người B] Vâng.\n \n\n[Người A] Mời chị.")
+    t = GeminiTranscriber("", "gemini-3.8-flash", TERMS, client=client)
+    assert t.transcribe_chunk(chunk(), "") == "[Người A] Chào anh.\n[Người B] Vâng.\n[Người A] Mời chị."
+
+
+def test_gemini_overloaded_model_is_transient_with_clear_reason():
+    err = ApiError(503, "gemini-3.8-flash is currently experiencing high demand")
+    t = GeminiTranscriber("", "gemini-3.8-flash", TERMS, client=FakeGenai(err))
+    with pytest.raises(TransientError, match="quá tải"):
+        t.transcribe_chunk(chunk(), "")
+
+
 def test_gemini_flash_first_chunk_and_fence_cleanup():
     client = FakeGenai("```\nXin chào\n```", "(không có lời nói)")
     t = GeminiTranscriber("", "gemini-3.8-flash", TERMS, client=client)
@@ -203,6 +216,38 @@ def test_gemini_error_mapping():
         t.transcribe_chunk(chunk(), "")
     with pytest.raises(FatalError, match="API key not valid"):
         t.transcribe_chunk(chunk(), "")
+
+
+def test_gemini_reads_long_retry_hint_for_daily_quota():
+    from meeting_copilot.stt.gemini import _retry_delay
+    msg = ("Rate limit exceeded for model gemini-3.8-flash (limit: 20 requests per day on Free Tier). "
+           "Please retry in 3h6m25s or upgrade your tier")
+    assert _retry_delay(msg) == 3 * 3600 + 6 * 60 + 25
+    assert _retry_delay("Please retry in 21.5s.") == 21.5
+    assert _retry_delay("retryDelay: 30s") == 30
+    assert _retry_delay("Quota exceeded") is None
+    t = GeminiTranscriber("", "gemini-3.8-flash", TERMS, client=FakeGenai(ApiError(429, msg)))
+    with pytest.raises(RateLimitError) as e:
+        t.transcribe_chunk(chunk(), "")
+    assert e.value.retry_after == 11185
+
+
+def test_gemini_incomplete_response_is_retried_not_accepted_as_empty():
+    class Incomplete:
+        output_text = ""
+        status = "incomplete"
+
+    client = FakeGenai()
+    client.interactions.create = lambda **kw: Incomplete()
+    t = GeminiTranscriber("", "gemini-3.8-flash", TERMS, client=client)
+    with pytest.raises(TransientError, match="chưa hoàn tất"):
+        t.transcribe_chunk(chunk(), "")
+
+
+def test_gemini_flash_prompt_asks_for_full_transcription_of_overlap():
+    t = GeminiTranscriber("", "gemini-3.8-flash", TERMS, client=FakeGenai())
+    system = t.build_request(chunk(), "")["system_instruction"]
+    assert "ĐẦY ĐỦ" in system and "tự bỏ phần trùng" in system
 
 
 def test_gemini_requires_model_and_key():

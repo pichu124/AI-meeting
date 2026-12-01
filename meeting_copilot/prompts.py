@@ -88,8 +88,8 @@ Quy tắc:
 - Gắn nhãn người nói ở đầu mỗi lượt lời nếu phân biệt được giọng: [Người A], [Người B]... mỗi lượt một dòng.
   Giữ nhãn nhất quán với NGỮ CẢNH ĐOẠN TRƯỚC. Không phân biệt được thì không gắn nhãn.
 - Chỗ nghe không rõ ghi [không rõ]. Không đoán.
-- Đoạn âm thanh có thể mở đầu bằng 1–2 giây lặp lại phần cuối của đoạn trước. KHÔNG chép lại những chữ đã có
-  trong NGỮ CẢNH ĐOẠN TRƯỚC; chép tiếp từ sau đó.
+- Đoạn âm thanh có thể mở đầu bằng 1–2 giây lặp lại phần cuối của đoạn trước: cứ chép ĐẦY ĐỦ mọi lời nghe được,
+  kể cả phần lặp đó (chương trình sẽ tự bỏ phần trùng). Không chép chữ nào chỉ có trong NGỮ CẢNH mà không có trong âm thanh.
 - Nếu không có lời nói, trả về chuỗi rỗng.
 - Chỉ trả về lời chép. Không tiêu đề, không giải thích, không dùng khối ```."""
 
@@ -97,6 +97,6 @@ Quy tắc:
 def gemini_flash_context(prev_tail: str) -> str:
     prev = prev_tail.strip() or "(đầu cuộc họp — chưa có)"
     return (
-        "NGỮ CẢNH ĐOẠN TRƯỚC (chỉ để nối câu và giữ nhãn người nói, KHÔNG chép lại):\n"
+        "NGỮ CẢNH ĐOẠN TRƯỚC (chỉ để hiểu mạch câu và giữ nhãn người nói; chỉ chép những gì có trong âm thanh):\n"
         f"«{prev}»\n\nChép lời đoạn âm thanh sau:"
     )

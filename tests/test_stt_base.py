@@ -138,3 +138,19 @@ def test_cannot_instantiate_incomplete_transcriber():
 
     with pytest.raises(TypeError):
         Half()
+
+
+def test_exhausted_daily_quota_stops_retrying_and_keeps_audio():
+    # Google báo "retry in 3h6m25s": chờ trong cuộc họp là vô ích → dừng gọi, giữ âm thanh để chép sau.
+    t = FakeTranscriber(script=[RateLimitError("limit: 20 requests per day", retry_after=11185)],
+                        chunk_sec=2, overlap_sec=0)
+    out, left = run(t, tone(6))
+    assert out == [] and [c.index for c in left] == [0, 1, 2]
+    assert len(t.calls) == 1 and t.waits == []
+    assert "hết hạn mức" in t.error and "3 giờ 6 phút" in t.error and "--stt" in t.error
+
+
+def test_short_rate_limit_wait_is_still_retried():
+    t = FakeTranscriber(script=[RateLimitError("limit", retry_after=45), "ok"], chunk_sec=2, overlap_sec=0)
+    out, left = run(t, tone(2))
+    assert [s.text for s in out] == ["ok"] and t.waits == [45] and t.error is None

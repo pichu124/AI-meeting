@@ -117,7 +117,10 @@ riêng; file này không bao giờ lên Git.
    Lưu ý: ngay cả gói trả phí, Google vẫn ghi log trong thời gian giới hạn để phát hiện vi phạm chính sách.
 5. Chương trình gửi âm thanh **inline** (không upload lên Files API) và đặt `store=false`, để Google không lưu phiên
    tương tác (mặc định Interactions API lưu 1 ngày ở gói free, 55 ngày ở gói paid).
-6. Hạn mức gói free: xem tại https://aistudio.google.com/rate-limit (Google không công bố con số cố định).
+6. Hạn mức gói free: xem tại https://aistudio.google.com/rate-limit. Đo thực tế 12/2026: **`gemini-3.8-flash` gói
+   free chỉ cho 20 lượt gọi mỗi ngày** — tức khoảng 10 phút âm thanh, chỉ đủ chạy `compare` một file ngắn — và hay báo
+   quá tải (503). Muốn dùng `gemini-3.8-flash` cho cả cuộc họp thì phải bật Cloud Billing. `gemini-3.5-transcribe`
+   gói free không gặp giới hạn này trong lúc thử.
 
 ### Soniox (tùy chọn, trả phí)
 
@@ -139,7 +142,8 @@ liên tục và tách người nói ổn định.
 | | **Groq** (mặc định) | **Gemini 3.5 Transcribe** | **Gemini 3.8 Flash** | **Soniox** |
 |---|---|---|---|---|
 | Giá trị `--stt` | `groq` | `gemini-3.5-transcribe` | `gemini-3.8-flash` | `soniox` |
-| Chi phí | Miễn phí (trong hạn mức) | Free để thử; paid khoảng 0,005 USD/phút (~0,3 USD/giờ) | Free để thử; paid tính theo token (âm thanh 32 token/giây), rẻ hơn 1 USD/giờ | Trả phí (xem bảng giá Soniox) |
+| Chi phí | Miễn phí (trong hạn mức) | Free để thử; paid khoảng 0,005 USD/phút (~0,3 USD/giờ) | Free chỉ 20 lượt/ngày (~10 phút âm thanh); paid tính theo token (âm thanh 32 token/giây), dưới 1 USD/giờ | Trả phí (xem bảng giá Soniox) |
+| Tốc độ (đo trên file 68 giây) | 0,6 giây mỗi đoạn 30 giây | 0,9 giây mỗi đoạn | Chưa đo được (hết hạn mức free, model báo quá tải) | Chưa đo |
 | Bảo mật | Bật Zero Data Retention là không lưu | **Free: Google có thể dùng dữ liệu, có người đọc.** Paid: không dùng để cải thiện sản phẩm | Như cột bên trái | Theo điều khoản Soniox — kiểm tra trước khi dùng |
 | Cách chép | Từng đoạn 30 giây | Từng đoạn 30 giây | Từng đoạn 30 giây | Luồng liên tục, chữ ra gần như tức thì |
 | Thuật ngữ từ hồ sơ | Có, nhưng **tối đa 224 token** (khoảng 30 thuật ngữ) | Có, tới 1.000 thuật ngữ | Có, đưa vào prompt | Có (`context.terms`) |
@@ -156,7 +160,9 @@ https://ai.google.dev/gemini-api/docs/pricing.
 python -m meeting_copilot compare --file hop_thu.m4a --stt groq,gemini-3.5-transcribe,gemini-3.8-flash
 ```
 
-Mở `compare.md`: các transcript nằm cạnh nhau theo từng đoạn 30 giây, kèm thời gian xử lý. Thêm `,soniox` vào `--stt`
+Mở `compare.md`: các transcript nằm cạnh nhau theo từng đoạn 30 giây, kèm thời gian xử lý. Với gói free, giữ file
+dưới 5 phút để không chạm giới hạn 20 lượt/ngày của `gemini-3.8-flash`; khâu nào lỗi thì báo cáo ghi rõ lý do, các
+khâu còn lại vẫn có kết quả. Thêm `,soniox` vào `--stt`
 nếu có khóa Soniox. Chọn xong thì đặt `STT_PROVIDER` (và `GEMINI_STT_MODEL` nếu dùng Gemini) trong `.env`.
 
 ---
@@ -258,6 +264,9 @@ Mỗi lượt soi trừ vào hạn mức gói Claude cá nhân: họp 60 phút l
 - Transcript được ghi ra file liên tục, nên phần đã chép không bao giờ mất.
 - Nếu tới lúc kết thúc vẫn chưa có mạng: các đoạn còn dở được lưu dạng WAV trong `hop_.../am_thanh_chua_chep/` để chép
   sau (chạy `compare` hoặc `run --file` trên các file đó). Nhớ xóa các file này khi xong việc.
+- **Hết hạn mức giữa cuộc họp** (dịch vụ báo phải chờ hơn 5 phút, vd hết lượt trong ngày) hoặc sai khóa: chương
+  trình dừng gọi dịch vụ đó, báo trên màn hình và Telegram, nhưng **vẫn thu âm tiếp** và lưu toàn bộ phần còn lại vào
+  `am_thanh_chua_chep/`. Từ lúc đó không có cảnh báo mới, nên hãy kiểm tra hạn mức trước cuộc họp quan trọng.
 - Telegram hoặc Claude lỗi tạm thời: bỏ qua lượt đó, lượt sau soi lại cả đoạn chưa soi.
 - Mạng yếu: mang theo điện thoại phát wifi.
 
@@ -319,6 +328,8 @@ Toàn bộ test dùng mock, không gọi dịch vụ thật và không cần kh�
 | `Chưa chọn model Gemini` | Đặt `GEMINI_STT_MODEL` trong `.env` hoặc dùng `--stt gemini-3.5-transcribe` |
 | `Groq từ chối yêu cầu — HTTP 401` | Sai `GROQ_API_KEY` |
 | Liên tục báo 429 | Chạm hạn mức gói free; chương trình tự chờ. Xem hạn mức ở trang Limits của Groq / Rate limit của AI Studio |
+| `hết hạn mức của gemini:... phải chờ khoảng ... giờ` | Hết lượt gọi trong ngày của model đó. Đổi `--stt` sang khâu khác, hoặc bật Cloud Billing |
+| `HTTP 503 — model đang quá tải phía Google` | Lỗi phía Google, chương trình tự thử lại. Kéo dài thì đổi `--stt` |
 | `Không mở được mic` | `--list-devices` rồi chọn `--device`; trên Mac cấp quyền Microphone cho Terminal trong System Settings → Privacy |
 | Không thấy tin Telegram | Đã nhắn cho bot ít nhất một tin chưa? `TELEGRAM_CHAT_ID` đúng chưa? |
 | Chữ tiếng Việt lỗi font trên Windows | Dùng Windows Terminal hoặc PowerShell bản mới |
