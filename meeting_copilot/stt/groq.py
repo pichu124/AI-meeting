@@ -137,5 +137,6 @@ _HALLUCINATION_PHRASES = (
     "đăng ký kênh", "đăng kí kênh", "ủng hộ kênh", "theo dõi kênh", "bấm chuông", "nhấn chuông",
     "like và share", "like, share", "subscribe", "cảm ơn các bạn đã theo dõi", "cảm ơn các bạn đã xem",
     "hẹn gặp lại các bạn trong", "ghiền mì gõ", "subtitles by", "amara.org", "vietsub",
+    "phần bình luận", "comment bên dưới", "bình luận bên dưới",
 )
 _SHORT_OUTRO = ("các bạn nhé", "các bạn nha")

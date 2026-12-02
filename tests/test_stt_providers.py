@@ -98,6 +98,8 @@ def test_groq_drops_hallucinated_segments_and_prompt_echo():
     "ĐHĐCĐ",                                                         # gặp thật: một thuật ngữ đứng một mình
     "EV/EBITDA.",
     "Cảm ơn các bạn đã theo dõi.",
+    # gặp thật qua chế độ điện thoại: câu mở đầu kiểu YouTube chen vào đầu đoạn
+    "Các bạn có thể nhận thêm thông tin về các cơ sở thông tin của mình trong phần bình luận.",
 ])
 def test_groq_drops_typical_whisper_hallucinations(text):
     t = GroqTranscriber("k", terms=TERMS + ["ĐHĐCĐ"],
