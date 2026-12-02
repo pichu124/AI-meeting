@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--quiet", action="store_true", help="không in transcript trực tiếp ra màn hình")
     run.add_argument("--phone", action="store_true",
                      help="nhận âm thanh từ điện thoại (trình duyệt) qua Tailscale thay cho mic laptop")
-    run.add_argument("--port", type=int, default=None, help="cổng nội bộ cho --phone (mặc định 8765)")
+    run.add_argument("--port", type=int, default=None, help="cổng nội bộ cho --phone (mặc định 8770)")
     run.add_argument("--https-port", type=int, default=None,
                      help="cổng HTTPS của tailscale serve cho --phone (mặc định 8443, hoặc PHONE_HTTPS_PORT)")
     run.add_argument("--verify", action="store_true",
@@ -72,9 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def start_phone(settings, port: int | None, https_port: int | None = None):
-    from .phone import (DEFAULT_PORT, PhoneServer, load_or_create_token, phone_url, tailscale_dns_name,
-                        tailscale_serve_command)
+    from .phone import (DEFAULT_PORT, PhoneServer, check_not_public, load_or_create_token, phone_url,
+                        tailscale_dns_name, tailscale_serve_command)
     port = port or DEFAULT_PORT
+    danger = check_not_public(port)
+    if danger:
+        raise ConfigError(danger)  # không bao giờ để trang thu âm lộ ra internet
     https_port = https_port or settings.phone_https_port
     token = load_or_create_token(settings.phone_token)
     server = PhoneServer(token, port=port)

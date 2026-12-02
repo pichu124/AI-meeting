@@ -32,7 +32,7 @@ from urllib.parse import parse_qs, urlsplit
 from .audio import BYTES_PER_SEC, AudioError, Feed
 from .transcript import fmt_time
 
-DEFAULT_PORT = 8765
+DEFAULT_PORT = 8770                  # tránh 8765 hay bị dự án khác dùng
 TAILSCALE_HTTPS_PORT = 8443          # cổng riêng, không đụng cấu hình `tailscale serve` của dự án khác
 FRAME_MS = 100
 FRAME_BYTES = BYTES_PER_SEC * FRAME_MS // 1000
@@ -80,6 +80,39 @@ def tailscale_dns_name() -> str | None:
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return name.rstrip(".") or None
+
+
+def funnel_exposes_port(port: int, status_json: str) -> bool:
+    """True nếu cấu hình `tailscale serve status --json` có một Funnel (công khai internet) trỏ vào cổng nội bộ này."""
+    try:
+        cfg = json.loads(status_json or "{}")
+    except ValueError:
+        return False
+    allow = {k for k, v in (cfg.get("AllowFunnel") or {}).items() if v}
+    targets = (f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}")
+    for host_port, web in (cfg.get("Web") or {}).items():
+        if host_port not in allow:
+            continue
+        for handler in ((web or {}).get("Handlers") or {}).values():
+            proxy = str((handler or {}).get("Proxy") or "")
+            if any(t in proxy for t in targets) or proxy.rstrip("/").endswith(f":{port}") or proxy == str(port):
+                return True
+    return False
+
+
+def check_not_public(port: int) -> str | None:
+    """Trả về cảnh báo nếu cổng nội bộ đang bị Funnel đưa ra internet; None nếu ổn hoặc không kiểm tra được."""
+    exe = shutil.which("tailscale")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "serve", "status", "--json"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if funnel_exposes_port(port, out.stdout):
+        return (f"Cổng nội bộ {port} đang được Tailscale Funnel đưa CÔNG KHAI ra internet (xem `tailscale serve status`). "
+                f"Chọn cổng khác bằng --port, vd --port {port + 1}, và trỏ `tailscale serve --https=8443` vào cổng đó.")
+    return None
 
 
 def page_html() -> str:

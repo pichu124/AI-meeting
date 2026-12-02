@@ -81,7 +81,26 @@ def test_token_is_created_once_and_reused(tmp_path):
 def test_url_and_tailscale_command_use_separate_port():
     assert phone_url("abc", "laptop.tail1.ts.net") == "https://laptop.tail1.ts.net:8443/?t=abc"
     assert "<tên-laptop>" in phone_url("abc", None)
-    assert tailscale_serve_command(8765) == "tailscale serve --bg --https=8443 http://127.0.0.1:8765"
+    assert tailscale_serve_command(8770) == "tailscale serve --bg --https=8443 http://127.0.0.1:8770"
+
+
+def test_detects_funnel_exposing_our_local_port():
+    from meeting_copilot.phone import DEFAULT_PORT, funnel_exposes_port
+    # Đúng cấu hình gặp trên laptop: Funnel công khai cổng 443 → 127.0.0.1:8765 (của dự án khác)
+    funnel = json.dumps({
+        "TCP": {"443": {"HTTPS": True}},
+        "Web": {"cfa-binhld-lt.tail8986f0.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8765"}}}},
+        "AllowFunnel": {"cfa-binhld-lt.tail8986f0.ts.net:443": True},
+    })
+    assert funnel_exposes_port(8765, funnel)
+    assert not funnel_exposes_port(DEFAULT_PORT, funnel)               # cổng mặc định mới không đụng
+    private = json.dumps({
+        "Web": {"cfa-binhld-lt.tail8986f0.ts.net:8443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8770"}}}},
+        "AllowFunnel": {"cfa-binhld-lt.tail8986f0.ts.net:443": True},
+    })
+    assert not funnel_exposes_port(8770, private)                       # serve riêng tư trên 8443: ổn
+    assert not funnel_exposes_port(8770, "không phải json")
+    assert DEFAULT_PORT != 8765
 
 
 def test_server_listens_only_on_localhost(server):

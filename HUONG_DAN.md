@@ -237,7 +237,7 @@ Bấm Ctrl+C cũng lưu được transcript (bấm lần hai để bỏ qua biê
 | `--stt ...` | Ghi đè khâu chép lời cho lần chạy này: `groq`, `gemini`, `soniox`, `gemini-3.5-transcribe`, `gemini-3.8-flash`, `whisper-large-v3-turbo` |
 | `--file ghi_am.m4a` | Chạy thử bằng file thay cho mic (cần ffmpeg) |
 | `--speed 2` | Tốc độ phát file khi chạy thử |
-| `--phone` | Nhận âm thanh từ **điện thoại** qua Tailscale thay cho mic laptop (xem mục 5b). `--port` đổi cổng nội bộ (mặc định 8765) |
+| `--phone` | Nhận âm thanh từ **điện thoại** qua Tailscale thay cho mic laptop (xem mục 5b). `--port` đổi cổng nội bộ (mặc định 8770) |
 | `--list-devices` | Xem danh sách mic |
 | `--device 2` | Chọn mic theo số thứ tự hoặc tên |
 | `--no-telegram` | Chỉ in cảnh báo ra màn hình |
@@ -278,7 +278,7 @@ Laptop chép lời, gọi Claude, gửi Telegram như bình thường; cảnh b�
 4. **Mở cổng HTTPS 8443 trỏ vào Meeting Copilot** (chạy trên laptop, một lần duy nhất, cấu hình được giữ lại):
 
 ```bash
-tailscale serve --bg --https=8443 http://127.0.0.1:8765
+tailscale serve --bg --https=8443 http://127.0.0.1:8770
 ```
 
    - Dùng cổng **8443** riêng để không đụng cấu hình `tailscale serve` của dự án khác (vd vnstock) đang dùng cổng 443.
@@ -286,6 +286,8 @@ tailscale serve --bg --https=8443 http://127.0.0.1:8765
      với `--https=10443` và đặt `PHONE_HTTPS_PORT=10443` trong `.env` (hoặc thêm `--https-port 10443` khi chạy).
    - Xem cấu hình hiện có: `tailscale serve status`. Gỡ riêng cổng này: `tailscale serve --https=8443 off`.
    - **Đừng chạy `tailscale serve reset`** — lệnh đó xóa cả cấu hình của các dự án khác.
+   - Chạy xong, `tailscale serve status` phải cho thấy dòng `:8443` **không** có chữ "Funnel". Meeting Copilot tự
+     kiểm tra và **từ chối chạy** nếu cổng nội bộ của nó đang nằm sau một Funnel công khai.
    - Nếu lệnh báo lỗi cú pháp (bản Tailscale cũ/mới khác nhau), chạy `tailscale serve --help` và gửi lỗi để chỉnh.
 5. **Cho laptop không ngủ khi gập nắp** (nếu để gập): Windows → Control Panel → Power Options → *Choose what closing
    the lid does* → **Do nothing** (khi cắm sạc). Trong lúc họp chương trình tự giữ máy không ngủ.
