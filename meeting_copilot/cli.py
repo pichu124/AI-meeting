@@ -48,6 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--phone", action="store_true",
                      help="nhận âm thanh từ điện thoại (trình duyệt) qua Tailscale thay cho mic laptop")
     run.add_argument("--port", type=int, default=None, help="cổng nội bộ cho --phone (mặc định 8765)")
+    run.add_argument("--https-port", type=int, default=None,
+                     help="cổng HTTPS của tailscale serve cho --phone (mặc định 8443, hoặc PHONE_HTTPS_PORT)")
     run.add_argument("--verify", action="store_true",
                      help="khi viết biên bản, cho Claude tra web kiểm chứng khẳng định công khai của đối tác (mục 6)")
     run.add_argument("--notes", action="store_true",
@@ -69,17 +71,18 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def start_phone(settings, port: int | None):
+def start_phone(settings, port: int | None, https_port: int | None = None):
     from .phone import (DEFAULT_PORT, PhoneServer, load_or_create_token, phone_url, tailscale_dns_name,
                         tailscale_serve_command)
     port = port or DEFAULT_PORT
+    https_port = https_port or settings.phone_https_port
     token = load_or_create_token(settings.phone_token)
     server = PhoneServer(token, port=port)
     server.start()
     dns = tailscale_dns_name()
     print("📱 Chế độ điện thoại — mở địa chỉ sau bằng Chrome trên Android (lưu dấu trang để lần sau mở nhanh):")
-    print(f"   {phone_url(token, dns)}")
-    print(f"   Lần đầu (một lần duy nhất) chạy trên laptop:  {tailscale_serve_command(port)}")
+    print(f"   {phone_url(token, dns, https_port)}")
+    print(f"   Lần đầu (một lần duy nhất) chạy trên laptop:  {tailscale_serve_command(port, https_port)}")
     if not dns:
         print("   (Không đọc được tên máy từ Tailscale — thay <tên-laptop>.<tên-mạng> bằng tên trong app Tailscale.)")
     print("   Điện thoại phải bật Tailscale. Không chia sẻ địa chỉ này: ai có nó (trong mạng Tailscale) đều gửi âm thanh được.")
@@ -119,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.phone:
             if args.file:
                 raise ConfigError("--phone và --file không dùng cùng lúc.")
-            phone = start_phone(settings, args.port)
+            phone = start_phone(settings, args.port, args.https_port)
         run_meeting(settings, spec, profile_path=args.profile, file=args.file, speed=args.speed,
                     device=device, use_telegram=not args.no_telegram, make_summary=not args.no_summary,
                     quiet=args.quiet, show_notes=True if args.notes else None,

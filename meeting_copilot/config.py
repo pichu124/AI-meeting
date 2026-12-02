@@ -38,6 +38,7 @@ class Settings:
     show_notes: bool = False
     verify_public: bool = False
     phone_token: str = ""
+    phone_https_port: int = 8443
 
 
 def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> int:
@@ -117,6 +118,7 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
         show_notes=_bool(env, "SHOW_NOTES", False),
         verify_public=_bool(env, "VERIFY_PUBLIC", False),
         phone_token=s("PHONE_TOKEN"),
+        phone_https_port=_int(env, "PHONE_HTTPS_PORT", 8443, 1, 65535),
     )
 
 

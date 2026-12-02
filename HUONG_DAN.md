@@ -282,6 +282,8 @@ tailscale serve --bg --https=8443 http://127.0.0.1:8765
 ```
 
    - Dùng cổng **8443** riêng để không đụng cấu hình `tailscale serve` của dự án khác (vd vnstock) đang dùng cổng 443.
+     Nếu `tailscale serve status` cho thấy 8443 **đã bị dự án khác dùng**, chọn cổng khác (vd 10443): chạy lệnh trên
+     với `--https=10443` và đặt `PHONE_HTTPS_PORT=10443` trong `.env` (hoặc thêm `--https-port 10443` khi chạy).
    - Xem cấu hình hiện có: `tailscale serve status`. Gỡ riêng cổng này: `tailscale serve --https=8443 off`.
    - **Đừng chạy `tailscale serve reset`** — lệnh đó xóa cả cấu hình của các dự án khác.
    - Nếu lệnh báo lỗi cú pháp (bản Tailscale cũ/mới khác nhau), chạy `tailscale serve --help` và gửi lỗi để chỉnh.

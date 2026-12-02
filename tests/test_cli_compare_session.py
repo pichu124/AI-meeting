@@ -42,6 +42,12 @@ def test_long_chunks_fit_provider_upload_limits():
     assert len(wav) * 4 / 3 < 20 * 1024 * 1024            # Gemini: inline base64, tối đa 20 MB/yêu cầu
 
 
+def test_phone_https_port_setting():
+    assert settings_from_env({}).phone_https_port == 8443
+    assert settings_from_env({"PHONE_HTTPS_PORT": "10443"}).phone_https_port == 10443
+    assert build_parser().parse_args(["run", "--phone", "--https-port", "9443"]).https_port == 9443
+
+
 def test_verify_public_setting():
     assert settings_from_env({}).verify_public is False
     assert settings_from_env({"VERIFY_PUBLIC": "1"}).verify_public is True
