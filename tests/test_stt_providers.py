@@ -421,6 +421,12 @@ def test_soniox_auth_error_is_fatal_not_retried():
         assert "401" in t.error
 
 
+def test_soniox_error_messages_explain_billing_and_bad_key():
+    from meeting_copilot.stt.soniox import _explain
+    assert "nạp tiền" in _explain(402) and "Billing" in _explain(402)
+    assert "SONIOX_API_KEY" in _explain(401) and "không phải App" in _explain(403)
+
+
 def test_soniox_requires_key():
     with pytest.raises(FatalError, match="SONIOX_API_KEY"):
         SonioxTranscriber("")

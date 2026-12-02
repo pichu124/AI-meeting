@@ -21,6 +21,14 @@ _SKIP_TOKENS = ("<end>", "<fin>")
 _AUTH_CODES = (401, 402, 403)
 
 
+def _explain(code: int) -> str:
+    if code == 402:
+        return "tài khoản API hết tiền hoặc chưa nạp tiền — nạp tại console.soniox.com → Billing"
+    if code in (401, 403):
+        return "khóa API sai hoặc đã bị xóa — kiểm tra SONIOX_API_KEY (khóa API ở console.soniox.com, không phải App)"
+    return "yêu cầu không hợp lệ"
+
+
 class SonioxTranscriber(Transcriber):
     name = "soniox"
     streaming = True
@@ -118,7 +126,7 @@ class SonioxTranscriber(Transcriber):
         except Exception as e:
             status = getattr(getattr(e, "response", None), "status_code", None)
             if status in _AUTH_CODES:
-                raise FatalError(f"Soniox từ chối khóa API (HTTP {status}).") from e
+                raise FatalError(f"Soniox từ chối (HTTP {status}): {_explain(status)}.") from e
             raise
         self._offset_sec = self._sent_bytes / BYTES_PER_SEC
         try:
@@ -171,7 +179,7 @@ class SonioxTranscriber(Transcriber):
             if code:
                 text = f"Soniox lỗi {code}: {res.get('error_message')}"
                 if code in _AUTH_CODES or code == 400:
-                    raise FatalError(text)
+                    raise FatalError(f"{text} — {_explain(code)}")
                 raise RuntimeError(text)
             self._emit(res.get("tokens") or [])
             if res.get("finished"):
