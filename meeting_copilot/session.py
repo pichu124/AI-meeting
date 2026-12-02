@@ -176,7 +176,8 @@ def _run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: 
         audio_thread.join(5)
         print("\n⏳ Đang chép nốt phần âm thanh cuối...")
         leftovers = transcriber.finish(timeout=FINISH_TIMEOUT_SEC)
-        analyzer.stop(final_pass=file is not None and not interrupted)
+        # Luôn soi nốt phần chưa soi (tối đa 60 giây cuối), kể cả họp thật — trừ khi bấm Ctrl+C.
+        analyzer.stop(final_pass=not interrupted)
     except KeyboardInterrupt:
         interrupted = True
         leftovers = []

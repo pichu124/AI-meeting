@@ -322,3 +322,6 @@ def test_full_meeting_from_phone(tmp_path):
     kinds = [m["type"] for m in received]
     assert "line" in kinds and kinds[-1] == "ended"
     assert any(m["type"] == "alert" and "Họp xong" in m["text"] for m in received)
+    # Họp ngắn hơn một nhịp soi: khi bấm Kết thúc, Claude vẫn soi nốt và cảnh báo về tới điện thoại.
+    assert any(m["type"] == "alert" and "Pre-money 35tr" in m["text"] for m in received)
+    assert any(m["type"] == "note" for m in received)
