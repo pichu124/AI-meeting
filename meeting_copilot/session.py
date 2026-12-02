@@ -91,6 +91,8 @@ def _run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: 
     if not confirm_gemini_free(spec, settings, real_meeting=file is None):
         raise ConfigError("Đã hủy: chưa xác nhận dùng Gemini gói free cho họp thật.")
     transcriber = make_transcriber(spec, settings, terms)
+    if phone and hasattr(transcriber, "warn_on_silence"):
+        transcriber.warn_on_silence = False
 
     notifier = Notifier(settings.telegram_bot_token, settings.telegram_chat_id, enabled=use_telegram)
     if use_telegram and not notifier.enabled:

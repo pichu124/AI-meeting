@@ -313,7 +313,7 @@ python -m meeting_copilot run --phone --profile deal_abc.md --notes
 | Chuyện xảy ra | Chương trình làm gì |
 |---|---|
 | **Mất 4G / Wi-Fi** | Mic vẫn thu, trang giữ tối đa **30 phút** âm thanh và **gửi bù** khi có mạng lại — transcript liền mạch. Đừng tải lại trang lúc đang mất mạng (phần đang giữ sẽ mất) |
-| **Lỡ tắt màn hình / chuyển app** | Mic **dừng**, đoạn đó **không thu được**. Sau ~15 giây laptop gửi Telegram "⚠️ Không nhận được âm thanh…" (đồng hồ rung). Mở lại màn hình: trang tự bật lại mic, nếu không thì bấm **Tiếp tục ghi**. Transcript ghi chú `[GHI CHÚ] Mất âm thanh 12:05–12:48` để biết đoạn nào hổng |
+| **Lỡ tắt màn hình / chuyển app** | Mic **dừng** (đã thử trên Android: tắt màn hình khoảng 30 giây mất 23 giây âm thanh), đoạn đó **không thu được**. Sau ~15 giây laptop gửi Telegram "⚠️ Không nhận được âm thanh…" (đồng hồ rung). Mở lại màn hình: trang **tự bật lại mic** (đã thử trên Chrome Android, không phải bấm gì); nếu không thì bấm **Tiếp tục ghi**. Transcript ghi chú `[GHI CHÚ] Mất âm thanh 12:05–12:48` để biết đoạn nào hổng |
 | **Lỡ tải lại trang** | Cuộc họp trên laptop vẫn tiếp tục; bấm Bắt đầu ghi lại. Cảnh báo cũ vẫn hiện lại trên trang |
 | **Mở trang trên máy khác** | Kết nối mới thay kết nối cũ (trang cũ báo "Đã có thiết bị khác kết nối") |
 

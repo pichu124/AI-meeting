@@ -91,7 +91,9 @@ class Analyzer:
         need = self.min_new_chars if min_new_chars is None else min_new_chars
         full = self.transcript.full_text()
         new = full[self._analyzed_upto:]
-        if len(new.strip()) < need:
+        # Ghi chú của chương trình (vd "Mất âm thanh") không phải lời nói: không đáng một lượt gọi Claude.
+        spoken = "\n".join(l for l in new.splitlines() if "[GHI CHÚ]" not in l)
+        if len(spoken.strip()) < need:
             return -1
         context = full[max(0, self._analyzed_upto - CONTEXT_CHARS): self._analyzed_upto]
         user_msg = analysis_user_message(context, new, self.filter.history)

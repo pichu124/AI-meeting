@@ -154,3 +154,10 @@ def test_short_rate_limit_wait_is_still_retried():
     t = FakeTranscriber(script=[RateLimitError("limit", retry_after=45), "ok"], chunk_sec=2, overlap_sec=0)
     out, left = run(t, tone(2))
     assert [s.text for s in out] == ["ok"] and t.waits == [45] and t.error is None
+
+
+def test_silence_warning_can_be_turned_off_for_phone_mode():
+    t = FakeTranscriber(chunk_sec=2, overlap_sec=0)
+    t.warn_on_silence = False
+    run(t, silence(4))
+    assert not any("im lặng" in m for m in t.logs)

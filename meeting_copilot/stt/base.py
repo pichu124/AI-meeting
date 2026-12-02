@@ -148,6 +148,8 @@ class ChunkedTranscriber(Transcriber):
         self._unfinished: list[AudioChunk] = []
         self._silent_streak = 0
         self.last_error: str | None = None  # lỗi tạm thời gần nhất (429 / mất mạng / quá tải)
+        # Chế độ điện thoại tự chèn im lặng khi mất âm thanh và có cảnh báo riêng → tắt cảnh báo "mic im lặng".
+        self.warn_on_silence = True
         self.stats: list[ChunkStat] = []
 
     # ---- lớp con cài đặt ----
@@ -217,7 +219,7 @@ class ChunkedTranscriber(Transcriber):
         if self.silence_rms and peak_rms(chunk.pcm) < self.silence_rms:
             stat.status = "silent"
             self._silent_streak += 1
-            if self._silent_streak == 2:
+            if self._silent_streak == 2 and self.warn_on_silence:
                 self._log("(Hai đoạn liên tiếp gần như im lặng — kiểm tra mic có đang tắt tiếng / chọn nhầm thiết bị không.)")
             return
         self._silent_streak = 0

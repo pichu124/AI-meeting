@@ -185,3 +185,12 @@ def test_default_mode_has_no_note_request_and_no_note_file(tmp_path):
     assert "CHẾ ĐỘ NHẬN XÉT" not in claude.calls[0][0]
     assert not any(m.startswith("💭") for m in logs)
     assert not (tmp_path / "nhan_xet.log").exists()
+
+
+def test_program_notes_alone_do_not_trigger_a_claude_call(tmp_path):
+    a, t, claude, _, _ = make(tmp_path, min_new_chars=20)
+    t.add_note("Mất âm thanh 02:44–03:07 (23 giây, điện thoại tắt màn hình hoặc mic tạm dừng)", 164)
+    assert a.analyze_once(min_new_chars=1) == -1 and claude.calls == []     # kể cả lượt soi nốt cuối họp
+    t.add_chunk("Bên em vẫn giữ định giá pre-money 35 triệu đô như đã nói.", 190)
+    assert a.analyze_once() == 0
+    assert "Mất âm thanh" in claude.calls[0][1]                              # nhưng vẫn gửi kèm làm ngữ cảnh
