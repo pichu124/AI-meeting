@@ -206,8 +206,8 @@ class PhoneServer:
         return self._fed_bytes / BYTES_PER_SEC
 
     # ------------------------------------------------------------ gửi lên điện thoại
-    def broadcast(self, kind: str, text: str) -> None:
-        msg = {"type": kind, "text": text, "at": time.strftime("%H:%M:%S")}
+    def broadcast(self, kind: str, text: str, **extra) -> None:
+        msg = {"type": kind, "text": text, "at": time.strftime("%H:%M:%S"), **extra}
         if kind in ("alert", "note", "status", "ended"):
             self._history.append(msg)
         if self._loop and not self._loop.is_closed():

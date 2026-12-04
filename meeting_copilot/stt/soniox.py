@@ -19,6 +19,10 @@ from .base import AudioChunk, FatalError, OnSegment, Segment, Transcriber
 SONIOX_URL = "wss://stt-rt.soniox.com/transcribe-websocket"
 _SKIP_TOKENS = ("<end>", "<fin>")
 _AUTH_CODES = (401, 402, 403)
+# Soniox tính tiền theo thời gian luồng MỞ (kể cả lúc không gửi âm thanh) và đóng luồng nếu 20 giây không nhận
+# được gì. Vì vậy: chỉ mở luồng khi có âm thanh; ping mỗi 5 giây; im quá 45 giây thì đóng, có âm thanh lại thì mở lại.
+IDLE_CLOSE_SEC = 45.0
+PING_SEC = 5.0
 
 
 def _explain(code: int) -> str:
@@ -35,7 +39,8 @@ class SonioxTranscriber(Transcriber):
 
     def __init__(self, api_key: str, model: str = "stt-rt-v6", terms: list[str] | None = None,
                  url: str = SONIOX_URL, max_speed: float | None = None, max_backoff: float = 30.0,
-                 log: Callable[[str], None] = print, **_ignored):
+                 log: Callable[[str], None] = print, idle_close_sec: float = IDLE_CLOSE_SEC,
+                 ping_sec: float = PING_SEC, **_ignored):
         if not api_key:
             raise FatalError("Thiếu SONIOX_API_KEY trong .env (console.soniox.com). Soniox là dịch vụ trả phí.")
         self.api_key = api_key
@@ -53,6 +58,10 @@ class SonioxTranscriber(Transcriber):
         self._ended = False
         self._offset_sec = 0.0  # âm thanh đã gửi ở các kết nối trước (sau khi nối lại)
         self._sent_bytes = 0
+        self.idle_close_sec = idle_close_sec
+        self.ping_sec = ping_sec
+        self._pending: bytes | None = None   # khối âm thanh đầu tiên chờ mở kết nối
+        self.sessions = 0
 
     def build_config(self) -> dict:
         return {
@@ -96,9 +105,15 @@ class SonioxTranscriber(Transcriber):
     async def _main(self) -> None:
         backoff = 2.0
         while not self._abort.is_set() and not self._ended:
+            if self._pending is None:
+                block = await self._wait_for_audio()     # chưa có âm thanh thì chưa mở luồng (không tốn tiền)
+                if block is None:
+                    self._ended = True
+                    return
+                self._pending = block
             try:
                 await self._session()
-                return
+                backoff = 2.0
             except FatalError as e:
                 self._fatal = str(e)
                 self._log(f"❌ soniox: {e}")
@@ -110,6 +125,14 @@ class SonioxTranscriber(Transcriber):
                           f"âm thanh trong lúc chờ vẫn được giữ)")
                 await self._sleep(backoff)
                 backoff = min(backoff * 2, self.max_backoff)
+
+    async def _wait_for_audio(self) -> bytes | None:
+        while not self._abort.is_set():
+            try:
+                return self._q.get_nowait()
+            except queue.Empty:
+                await asyncio.sleep(0.05)
+        return None
 
     async def _sleep(self, seconds: float) -> None:
         end = time.monotonic() + seconds
@@ -129,6 +152,7 @@ class SonioxTranscriber(Transcriber):
                 raise FatalError(f"Soniox từ chối (HTTP {status}): {_explain(status)}.") from e
             raise
         self._offset_sec = self._sent_bytes / BYTES_PER_SEC
+        self.sessions += 1
         try:
             await ws.send(json.dumps(self.build_config()))
             sender = asyncio.create_task(self._sender(ws))
@@ -147,22 +171,34 @@ class SonioxTranscriber(Transcriber):
             await ws_cm.__aexit__(None, None, None)
 
     async def _sender(self, ws) -> None:
-        t0, sent = time.monotonic(), 0
+        t0 = last_audio = last_ping = time.monotonic()
+        sent = 0
         while True:
             if self._abort.is_set():
                 self._ended = True
                 await ws.send("")
                 return
-            try:
-                block = self._q.get_nowait()
-            except queue.Empty:
-                await asyncio.sleep(0.02)
-                continue
+            now = time.monotonic()
+            if now - last_ping >= self.ping_sec:
+                await ws.send(json.dumps({"type": "ping"}))   # giữ luồng mở + phát hiện rớt mạng
+                last_ping = now
+            if self._pending is not None:
+                block, self._pending = self._pending, None
+            else:
+                try:
+                    block = self._q.get_nowait()
+                except queue.Empty:
+                    if now - last_audio >= self.idle_close_sec:
+                        await ws.send("")  # im lâu (vd tắt màn hình): đóng luồng cho đỡ tốn tiền, có âm thanh sẽ mở lại
+                        return
+                    await asyncio.sleep(0.02)
+                    continue
             if block is None:
                 self._ended = True
                 await ws.send("")  # khung text rỗng = kết thúc luồng
                 return
             await ws.send(block)
+            last_audio = time.monotonic()
             sent += len(block)
             self._sent_bytes += len(block)
             if self.max_speed:  # khi đọc từ file: không gửi nhanh hơn max_speed × thời gian thực

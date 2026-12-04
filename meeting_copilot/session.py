@@ -127,7 +127,11 @@ def _run_meeting(settings: Settings, spec: SttSpec, *, profile_path: str, file: 
         if added:
             transcript.save()
             if phone:
-                phone.broadcast("line", added.strip())
+                if seg.speaker is not None:
+                    # Soniox gửi từng mẩu nhỏ: hiện cả lượt nói hiện tại, thay dòng cũ nếu vẫn cùng lượt.
+                    phone.broadcast("line", transcript.last_line(), replace=not added.startswith("\n"))
+                else:
+                    phone.broadcast("line", added.strip())
             if not quiet:
                 print(added, end="" if seg.speaker is not None else "\n", flush=True)
 

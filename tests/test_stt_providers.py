@@ -3,6 +3,7 @@ import asyncio
 import base64
 import json
 import threading
+import time
 
 import httpx
 import pytest
@@ -324,7 +325,7 @@ class FakeSoniox:
         self.drop_first = drop_first_connection
         self.reject_auth = reject_auth
         self.connections = 0
-        self.auth_headers, self.configs, self.audio_bytes = [], [], []
+        self.auth_headers, self.configs, self.audio_bytes, self.texts = [], [], [], []
         self.ready = threading.Event()
         self._thread = threading.Thread(target=lambda: asyncio.run(self._serve()), daemon=True)
 
@@ -361,6 +362,9 @@ class FakeSoniox:
                 if self.drop_first and n == 1 and received >= 6400:
                     await ws.close(code=1011)     # giả lập rớt mạng giữa chừng
                     return
+                continue
+            if msg != "":
+                self.texts.append(json.loads(msg))   # ping / keepalive
                 continue
             if msg == "":                          # khung text rỗng = kết thúc luồng
                 self.audio_bytes.append(received)
@@ -425,6 +429,34 @@ def test_soniox_error_messages_explain_billing_and_bad_key():
     from meeting_copilot.stt.soniox import _explain
     assert "nạp tiền" in _explain(402) and "Billing" in _explain(402)
     assert "SONIOX_API_KEY" in _explain(401) and "không phải App" in _explain(403)
+
+
+def test_soniox_does_not_open_stream_before_audio_arrives():
+    # Soniox tính tiền theo thời gian luồng mở: chờ điện thoại bấm "Bắt đầu ghi" không được tốn tiền.
+    with FakeSoniox() as server:
+        t = SonioxTranscriber("sk", url=server.url, log=lambda m: None)
+        t.start(lambda s: None)
+        time.sleep(0.6)
+        assert server.connections == 0
+        t.feed(tone(0.3))
+        t.finish(timeout=10)
+        assert server.connections == 1 and t.sessions == 1
+
+
+def test_soniox_pings_and_reopens_after_long_silence():
+    with FakeSoniox() as server:
+        out = []
+        t = SonioxTranscriber("sk", url=server.url, log=lambda m: None, idle_close_sec=0.6, ping_sec=0.15)
+        t.start(out.append)
+        t.feed(tone(0.3))
+        time.sleep(1.5)                      # im lâu (vd tắt màn hình) → đóng luồng cho đỡ tốn tiền
+        assert server.audio_bytes == [int(0.3 * 32000)]   # luồng 1 đã kết thúc gọn bằng khung rỗng
+        assert any(m.get("type") == "ping" for m in server.texts)
+        t.feed(tone(0.3))                    # có âm thanh lại → tự mở luồng mới
+        t.finish(timeout=10)
+        assert server.connections == 2 and t.sessions == 2
+        assert t.error is None
+        assert out[2].start_sec > out[0].start_sec   # mốc thời gian luồng 2 nối tiếp luồng 1
 
 
 def test_soniox_requires_key():

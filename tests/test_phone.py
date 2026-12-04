@@ -253,6 +253,17 @@ def test_alerts_reach_phone_and_are_replayed_after_reconnect(server):
     asyncio.run(go())
 
 
+def test_broadcast_can_mark_line_as_replacement(server):
+    srv = server[0]
+
+    async def go():
+        async with Phone(srv.port) as ph:
+            srv.broadcast("line", "[00:01] [Người 1] Xin chào các anh", replace=True)
+            msg = await ph.until("line")
+            assert msg["replace"] is True and msg["text"].endswith("các anh")
+    asyncio.run(go())
+
+
 def test_new_phone_connection_replaces_old_one(server):
     import websockets
     srv = server[0]

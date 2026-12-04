@@ -173,6 +173,10 @@ class Transcript:
         with self._lock:
             return "\n".join(self._render(e) for e in self._entries if e.text.strip())
 
+    def last_line(self) -> str:
+        with self._lock:
+            return self._render(self._entries[-1]) if self._entries else ""
+
     def tail_text(self) -> str:
         with self._lock:
             return self._entries[-1].text if self._entries else ""

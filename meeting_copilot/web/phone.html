@@ -79,9 +79,12 @@ function addFeed(kind, text, at) {
   $("feed").prepend(li);
   while ($("feed").children.length > 40) $("feed").lastChild.remove();
 }
-function addLine(text) {
+function addLine(text, replace) {
   const box = $("lines"); if (box.textContent === "—") box.textContent = "";
-  box.textContent = (box.textContent + "\n" + text).split("\n").slice(-6).join("\n").trim();
+  let lines = box.textContent ? box.textContent.split("\n") : [];
+  if (replace && lines.length) lines.pop();          // Soniox: cập nhật lượt nói đang dở thay vì thêm dòng
+  lines.push(text);
+  box.textContent = lines.slice(-6).join("\n").trim();
 }
 
 // ---------------------------------------------------------------- kết nối
@@ -103,7 +106,7 @@ function connect() {
       if (stopping && queue.length === 0) finishStop();
     } else if (m.type === "alert") { addFeed("alert", m.text, m.at); if (navigator.vibrate) navigator.vibrate([200, 100, 200]); }
     else if (m.type === "note") addFeed("note", m.text, m.at);
-    else if (m.type === "line") addLine(m.text);
+    else if (m.type === "line") addLine(m.text, m.replace);
     else if (m.type === "status") addFeed("status", m.text, m.at);
     else if (m.type === "ended") { addFeed("ended", m.text, m.at); showEnded(m.text); }
   };
